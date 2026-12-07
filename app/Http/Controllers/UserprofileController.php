@@ -745,9 +745,15 @@ foreach ($activities_data as $activity) {
                          $subQ->whereIn('course_document_id', $courseDocIds);
                          if ($courses_data->id) {
                              $subQ->where(function($aQ) use ($courses_data) {
-                                 $aQ->whereNull('assign_id')
-                                    ->orWhere('assign_id', 0)
-                                    ->orWhere('assign_id', $courses_data->id);
+                                 $aQ->where('assign_id', $courses_data->id)
+                                    ->orWhere(function($legacyQ) use ($courses_data) {
+                                        $legacyQ->where(function($nullQ) {
+                                            $nullQ->whereNull('assign_id')->orWhere('assign_id', 0);
+                                        });
+                                        if ($courses_data->created_at) {
+                                            $legacyQ->where('created_at', '>=', $courses_data->created_at);
+                                        }
+                                    });
                              });
                          }
                      });
@@ -765,8 +771,14 @@ foreach ($activities_data as $activity) {
              ->where(function($q) use ($courses_data) {
                  if ($courses_data->id) {
                      $q->where('assigned_id', $courses_data->id)
-                       ->orWhereNull('assigned_id')
-                       ->orWhere('assigned_id', 0);
+                       ->orWhere(function($legacyQ) use ($courses_data) {
+                           $legacyQ->where(function($nullQ) {
+                               $nullQ->whereNull('assigned_id')->orWhere('assigned_id', 0);
+                           });
+                           if ($courses_data->created_at) {
+                               $legacyQ->where('created_at', '>=', $courses_data->created_at);
+                           }
+                       });
                  }
              })
              ->orderBy('id', 'asc')

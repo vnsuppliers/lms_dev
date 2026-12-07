@@ -415,7 +415,7 @@
                                                                 <label>Status</label>
                                                                 <select class="js-example-basic-single form-select-control" name="active" id="active">
                                                                     
-                                                                    <option value="1" @if((isset($courses_id) && $courses_id->active == 1) || old('active', 1) == 1) selected @endif>Active</option>
+                                                                    <option value="1" @if(isset($courses_id) ? $courses_id->active == 1 : old('active', 1) == 1) selected @endif>Active</option>
                                                                     <option value="0" @if(isset($courses_id) && $courses_id->active == 0) selected @endif>In-Active</option>
                                                                 </select>
                                                             </div>
@@ -436,8 +436,11 @@
                                                                 <label for="parent_category" class="">Select Category</label>
                                                                 <div class="col-12 border px-0" style="height: 64.7vh; overflow-y:auto;">
                                                                     <ul class="list-unstyled pl-3 mt-2">
+                                                                         @php
+                                                                             $visibleCategoryIds = $category_list->pluck('id')->toArray();
+                                                                         @endphp
                                                                          @foreach($category_list as $category)
-                    @if($category->parent_id === null)
+                    @if($category->parent_id === null || !in_array($category->parent_id, $visibleCategoryIds))
                         <li>
                             <i class="fas fa-folder"></i>
                             <input class="cat-radio-btn" type="radio" name="category_id" id="parent_id_{{ $category->id }}" value="{{ $category->id }}"
@@ -1166,7 +1169,7 @@ $('body').on('click', '.delete_trainer', function() {
 });
 var xhr ="";
 
-$('body').on('change',"input[type='file']" , function () { 
+$('body').on('change',"#add_content_type_form input[type='file']" , function () { 
 $('#add_content_type_form').submit();
 // if(this.files[0].size > 50000000) {
 //   alert("Please upload file less than 50MB. Thanks!!");

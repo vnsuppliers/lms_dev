@@ -1451,7 +1451,7 @@
                        <td><div class="d-flex align-items-center"><div class="custom-control custom-switch">
                        <input type="checkbox" data-courseid="${user.course_id}" 
                        data-assigned_user_id="${user.assign_id}" data-user_id="${response.id}" data-onstyle="1" data-offstyle="0" id="gstoggle-${user.course_id}" class="user_checked custom-control-input toggle-class" ${isChecked} > <label class="custom-control-label" for="gstoggle-${user.course_id}"></label>
-                       </div>${user.assign_id !== 0 ? `<button type="button" class="btn btn-sm btn-outline-primary ms-2 reassign-course" data-course-id="${user.course_id}" data-user-id="${response.id}">Reassign</button>` : ''}</div></td>
+                       </div></div></td>
                        </tr>
                         `;
                         userDetailsContainer.append(userDetailsHtml);
@@ -1641,6 +1641,13 @@
                     }
                 }
             });
+        });
+
+        $('body').on('keydown', '.search_query', function(e) {
+            if (e.key === 'Enter' || e.which === 13) {
+                e.preventDefault();
+                $(this).closest('.input-group').find('.search_user_courses_button').trigger('click');
+            }
         });
 
         $('body').on('click','.search_user_courses_button',function(){

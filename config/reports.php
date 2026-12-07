@@ -32,6 +32,27 @@ return [
                     'operator' => '=',
                     'second' => 'designations.id',
                 ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT au.user_id, COUNT(DISTINCT au.course_id) as assigned_courses_count, COUNT(DISTINCT CASE WHEN au.status = 3 THEN au.course_id END) as completed_courses_count, COUNT(DISTINCT CASE WHEN au.status = 1 AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00') THEN au.course_id END) as inprogress_courses_count, COUNT(DISTINCT CASE WHEN (au.status = 0 OR au.status = 2 OR au.status IS NULL) AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00') THEN au.course_id END) as notstarted_courses_count, COUNT(DISTINCT CASE WHEN au.status != 3 AND c.expiration_date IS NOT NULL AND c.expiration_date != '1970-01-01 00:00:00' AND c.expiration_date < NOW() THEN au.course_id END) as expired_courses_count FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) GROUP BY au.user_id) as _agg_courses"),
+                    'first' => '_agg_courses.user_id',
+                    'operator' => '=',
+                    'second' => 'users.id',
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT au.user_id, COUNT(DISTINCT cdl.id) as assigned_assessments_count FROM tbl_assignedusers as au JOIN tbl_course_documents_list as cdl ON cdl.course_id = au.course_id WHERE cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1 AND au.deleted_at IS NULL GROUP BY au.user_id) as _agg_assigned_assess"),
+                    'first' => '_agg_assigned_assess.user_id',
+                    'operator' => '=',
+                    'second' => 'users.id',
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT car.user_id, COUNT(DISTINCT car.course_document_id) as completed_assessments_count, COUNT(*) as total_rows, AVG(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2))) as avg_pct FROM tbl_course_assessment_result as car WHERE car.deleted_at IS NULL GROUP BY car.user_id) as _agg_assessments"),
+                    'first' => '_agg_assessments.user_id',
+                    'operator' => '=',
+                    'second' => 'users.id',
+                ],
             ],
             'fields' => [
                 'users.first_name' => ['label' => 'Learner Name', 'type' => 'text', 'default' => true, 'is_name' => true],
@@ -53,64 +74,64 @@ return [
                     'label' => 'Total Assigned Courses',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0))",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0))",
+                    'raw_select' => "COALESCE(_agg_courses.assigned_courses_count, 0)",
+                    'filter_sql' => "COALESCE(_agg_courses.assigned_courses_count, 0)",
                 ],
                 'users.completed_courses_count' => [
                     'label' => 'Completed Courses',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status = 3 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0))",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status = 3 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0))",
+                    'raw_select' => "COALESCE(_agg_courses.completed_courses_count, 0)",
+                    'filter_sql' => "COALESCE(_agg_courses.completed_courses_count, 0)",
                 ],
                 'users.inprogress_courses_count' => [
                     'label' => 'In Progress Courses',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status = 1 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00'))",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status = 1 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00'))",
+                    'raw_select' => "COALESCE(_agg_courses.inprogress_courses_count, 0)",
+                    'filter_sql' => "COALESCE(_agg_courses.inprogress_courses_count, 0)",
                 ],
                 'users.notstarted_courses_count' => [
                     'label' => 'Not Started Courses',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND (au.status = 0 OR au.status = 2 OR au.status IS NULL) AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00'))",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND (au.status = 0 OR au.status = 2 OR au.status IS NULL) AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00'))",
+                    'raw_select' => "COALESCE(_agg_courses.notstarted_courses_count, 0)",
+                    'filter_sql' => "COALESCE(_agg_courses.notstarted_courses_count, 0)",
                 ],
                 'users.expired_courses_count' => [
                     'label' => 'Expired Courses',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status != 3 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) AND c.expiration_date IS NOT NULL AND c.expiration_date != '1970-01-01 00:00:00' AND c.expiration_date < NOW())",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status != 3 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) AND c.expiration_date IS NOT NULL AND c.expiration_date != '1970-01-01 00:00:00' AND c.expiration_date < NOW())",
+                    'raw_select' => "COALESCE(_agg_courses.expired_courses_count, 0)",
+                    'filter_sql' => "COALESCE(_agg_courses.expired_courses_count, 0)",
                 ],
                 'users.course_completion_rate' => [
                     'label' => 'Learner Completion Rate (%)',
                     'type' => 'text',
                     'default' => true,
-                    'raw_select' => "CASE WHEN (SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0)) > 0 THEN CONCAT(ROUND(((SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status = 3 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0)) / (SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0))) * 100, 1), '%') ELSE '0%' END",
-                    'filter_sql' => "CASE WHEN (SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0)) > 0 THEN ROUND(((SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.status = 3 AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0)) / (SELECT COUNT(DISTINCT au.course_id) FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.user_id = users.id AND au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0))) * 100, 1) ELSE 0 END",
+                    'raw_select' => "CASE WHEN COALESCE(_agg_courses.assigned_courses_count, 0) > 0 THEN CONCAT(ROUND((COALESCE(_agg_courses.completed_courses_count, 0) / _agg_courses.assigned_courses_count) * 100, 1), '%') ELSE '0%' END",
+                    'filter_sql' => "CASE WHEN COALESCE(_agg_courses.assigned_courses_count, 0) > 0 THEN ROUND((COALESCE(_agg_courses.completed_courses_count, 0) / _agg_courses.assigned_courses_count) * 100, 1) ELSE 0 END",
                 ],
                 'users.assigned_assessments_count' => [
                     'label' => 'Total Assigned Assessments',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT cdl.id) FROM tbl_assignedusers as au JOIN tbl_course_documents_list as cdl ON cdl.course_id = au.course_id WHERE au.user_id = users.id AND cdl.type = 6 AND cdl.is_delete = 0 AND au.deleted_at IS NULL)",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT cdl.id) FROM tbl_assignedusers as au JOIN tbl_course_documents_list as cdl ON cdl.course_id = au.course_id WHERE au.user_id = users.id AND cdl.type = 6 AND cdl.is_delete = 0 AND au.deleted_at IS NULL)",
+                    'raw_select' => "COALESCE(_agg_assigned_assess.assigned_assessments_count, 0)",
+                    'filter_sql' => "COALESCE(_agg_assigned_assess.assigned_assessments_count, 0)",
                 ],
                 'users.completed_assessments_count' => [
                     'label' => 'Attempted Assessments',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT car.course_document_id) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.deleted_at IS NULL)",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT car.course_document_id) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.deleted_at IS NULL)",
+                    'raw_select' => "COALESCE(_agg_assessments.completed_assessments_count, 0)",
+                    'filter_sql' => "COALESCE(_agg_assessments.completed_assessments_count, 0)",
                 ],
                 'users.avg_assessment_score' => [
                     'label' => 'Average Assessment Score (%)',
                     'type' => 'text',
                     'default' => true,
-                    'raw_select' => "CASE WHEN (SELECT COUNT(*) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.deleted_at IS NULL) > 0 THEN CONCAT(ROUND((SELECT AVG(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2))) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.deleted_at IS NULL), 1), '%') ELSE '-' END",
-                    'filter_sql' => "(SELECT AVG(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2))) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.deleted_at IS NULL)",
+                    'raw_select' => "CASE WHEN COALESCE(_agg_assessments.total_rows, 0) > 0 THEN CONCAT(ROUND(_agg_assessments.avg_pct, 1), '%') ELSE '-' END",
+                    'filter_sql' => "_agg_assessments.avg_pct",
                 ],
                 'users.exams_attempted_count' => [
                     'label' => 'Assignment Exams Attempted',
@@ -177,7 +198,7 @@ return [
                     'label' => 'Sub Courses List',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), '—')",
+                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), 'No Sub Courses')",
                     'filter_sql' => "(SELECT GROUP_CONCAT(sc.course_name SEPARATOR ', ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0))",
                 ],
                 'tbl_categories.category_name' => [
@@ -213,44 +234,44 @@ return [
                     'label' => 'Assessment Name',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT((SELECT car.quiz_data FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), '$.title')), ''), NULLIF(cdl.file_name, '-'), 'Assessment') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
-                    'filter_sql' => "(SELECT GROUP_CONCAT(cdl.file_name SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT((SELECT car.quiz_data FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), '$.title')), ''), NULLIF(cdl.file_name, '-'), 'Assessment') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
+                    'filter_sql' => "(SELECT GROUP_CONCAT(cdl.file_name SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
                 'tbl_course_assessment_result.pass_fail' => [
                     'label' => 'Assessment Result (Passed / Failed)',
                     'type' => 'select',
                     'options' => ['Passed' => 'Passed', 'Failed' => 'Failed', 'Not Attempted' => 'Not Attempted'],
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), 'Not Attempted') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
-                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), 'Not Attempted') SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), 'Not Attempted') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
+                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), 'Not Attempted') SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
                 'tbl_course_assessment_result.score' => [
                     'label' => 'Assessment Marks / Score',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT ROUND(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.score')) AS DECIMAL(10,2)), 2) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), '-') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT ROUND(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.score')) AS DECIMAL(10,2)), 2) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), '-') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                     'filter_sql' => "(SELECT AVG(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.score')) AS DECIMAL(10,2))) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_id = tbl_assignedusers.course_id AND car.deleted_at IS NULL)",
                 ],
                 'tbl_course_assessment_result.percentage' => [
                     'label' => 'Assessment Score (%)',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CONCAT(ROUND(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2)), 2), '%') FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), '-') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CONCAT(ROUND(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2)), 2), '%') FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), '-') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                     'filter_sql' => "(SELECT AVG(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2))) FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_id = tbl_assignedusers.course_id AND car.deleted_at IS NULL)",
                 ],
                 'tbl_course_assessment_result.time_spent' => [
                     'label' => 'Assessment Time Spent',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CASE WHEN car.total_time_taken >= 60 THEN CONCAT(FLOOR(car.total_time_taken / 60), ' Min ', MOD(car.total_time_taken, 60), ' Sec') ELSE CONCAT(COALESCE(car.total_time_taken, 0), ' Sec') END FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), '-') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CASE WHEN car.total_time_taken >= 60 THEN CONCAT(FLOOR(car.total_time_taken / 60), ' Min ', MOD(car.total_time_taken, 60), ' Sec') ELSE CONCAT(COALESCE(car.total_time_taken, 0), ' Sec') END FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), '-') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
                 'tbl_course_assessment_result.status' => [
                     'label' => 'Assessment Status',
                     'type' => 'select',
                     'options' => ['Completed' => 'Completed', 'Not Started' => 'Not Started'],
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CASE WHEN car.completed_at IS NOT NULL OR JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) IN ('Passed', 'Failed') THEN 'Completed' ELSE 'In Progress' END FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), 'Not Started') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
-                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CASE WHEN car.completed_at IS NOT NULL OR JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) IN ('Passed', 'Failed') THEN 'Completed' ELSE 'In Progress' END FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND car.course_document_id = cdl.id AND car.deleted_at IS NULL ORDER BY car.id DESC LIMIT 1), 'Not Started') SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CASE WHEN car.completed_at IS NOT NULL OR JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) IN ('Passed', 'Failed') THEN 'Completed' ELSE 'In Progress' END FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), 'Not Started') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
+                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE((SELECT CASE WHEN car.completed_at IS NOT NULL OR JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) IN ('Passed', 'Failed') THEN 'Completed' ELSE 'In Progress' END FROM tbl_course_assessment_result as car WHERE car.user_id = users.id AND (car.course_document_id = cdl.id OR car.assign_id = tbl_assignedusers.id) AND car.deleted_at IS NULL ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car.id DESC LIMIT 1), 'Not Started') SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
 
                 // --- Assignment Exams ---
@@ -258,16 +279,16 @@ return [
                     'label' => 'Assignment Name',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(ae.name, ''), NULLIF(cdl.file_name, ''), 'Assignment') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0)",
-                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(ae.name, ''), NULLIF(cdl.file_name, ''), 'Assignment') SEPARATOR ' ') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(ae.name, ''), NULLIF(cdl.file_name, ''), 'Assignment') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
+                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(ae.name, ''), NULLIF(cdl.file_name, ''), 'Assignment') SEPARATOR ' ') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
                 'tbl_exam_attempts.exam_result' => [
                     'label' => 'Assignment Result (Passed / Failed)',
                     'type' => 'select',
                     'options' => ['Passed' => 'Passed', 'Failed' => 'Failed', 'Not Attempted' => 'Not Attempted'],
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE tea.exam_id = ae.id AND tea.user_id = users.id AND tea.course_id = tbl_assignedusers.course_id AND tea.deleted_at IS NULL ORDER BY tea.id DESC LIMIT 1), 'Not Attempted') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0)",
-                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE((SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE tea.exam_id = ae.id AND tea.user_id = users.id AND tea.course_id = tbl_assignedusers.course_id AND tea.deleted_at IS NULL ORDER BY tea.id DESC LIMIT 1), 'Not Attempted') SEPARATOR ' ') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE((SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE tea.exam_id = ae.id AND tea.user_id = users.id AND (tea.assigned_id = tbl_assignedusers.id OR tea.course_id = tbl_assignedusers.course_id) AND tea.deleted_at IS NULL ORDER BY (CASE WHEN tea.exam_result = 'Passed' THEN 1 ELSE 0 END) DESC, tea.id DESC LIMIT 1), 'Not Attempted') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
+                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE((SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE tea.exam_id = ae.id AND tea.user_id = users.id AND (tea.assigned_id = tbl_assignedusers.id OR tea.course_id = tbl_assignedusers.course_id) AND tea.deleted_at IS NULL ORDER BY (CASE WHEN tea.exam_result = 'Passed' THEN 1 ELSE 0 END) DESC, tea.id DESC LIMIT 1), 'Not Attempted') SEPARATOR ' ') FROM tbl_course_documents_list as cdl LEFT JOIN tbl_assignment_exams as ae ON ae.exam_code = cdl.file_path WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type = 7 AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
 
                 // --- Course Materials, Files & Attachments ---
@@ -275,8 +296,8 @@ return [
                     'label' => 'Course Materials / File Name',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(cdl.file_name, ''), NULLIF(cdl.org_file_name, ''), NULLIF(cdl.file_path, ''), 'File') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0)",
-                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(cdl.file_name, ''), NULLIF(cdl.org_file_name, ''), NULLIF(cdl.file_path, ''), 'File') SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(cdl.file_name, ''), NULLIF(cdl.org_file_name, ''), NULLIF(cdl.file_path, ''), 'File') ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0 AND cdl.is_active = 1)",
+                    'filter_sql' => "(SELECT GROUP_CONCAT(COALESCE(NULLIF(cdl.file_name, ''), NULLIF(cdl.org_file_name, ''), NULLIF(cdl.file_path, ''), 'File') SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
                 'tbl_course_documents_list.type' => [
                     'label' => 'File / Content Type',
@@ -290,8 +311,8 @@ return [
                         'Attachments' => 'File / Attachment',
                     ],
                     'default' => false,
-                    'raw_select' => "(SELECT GROUP_CONCAT(CASE WHEN cdl.type = 1 THEN 'Amazon' WHEN cdl.type = 2 THEN 'YouTube' WHEN cdl.type = 3 THEN 'Local' WHEN cdl.type = 4 THEN 'SCORM' WHEN cdl.type = 5 THEN 'Attachments' ELSE '-' END ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0)",
-                    'filter_sql' => "(SELECT GROUP_CONCAT(CASE WHEN cdl.type = 1 THEN 'Amazon' WHEN cdl.type = 2 THEN 'YouTube' WHEN cdl.type = 3 THEN 'Local' WHEN cdl.type = 4 THEN 'SCORM' WHEN cdl.type = 5 THEN 'Attachments' ELSE '-' END SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0)",
+                    'raw_select' => "(SELECT GROUP_CONCAT(CASE WHEN cdl.type = 1 THEN 'Amazon' WHEN cdl.type = 2 THEN 'YouTube' WHEN cdl.type = 3 THEN 'Local' WHEN cdl.type = 4 THEN 'SCORM' WHEN cdl.type = 5 THEN 'Attachments' ELSE '-' END ORDER BY cdl.id SEPARATOR '<br>') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0 AND cdl.is_active = 1)",
+                    'filter_sql' => "(SELECT GROUP_CONCAT(CASE WHEN cdl.type = 1 THEN 'Amazon' WHEN cdl.type = 2 THEN 'YouTube' WHEN cdl.type = 3 THEN 'Local' WHEN cdl.type = 4 THEN 'SCORM' WHEN cdl.type = 5 THEN 'Attachments' ELSE '-' END SEPARATOR ' ') FROM tbl_course_documents_list as cdl WHERE cdl.course_id = tbl_assignedusers.course_id AND cdl.type IN (1, 2, 3, 4, 5) AND cdl.is_delete = 0 AND cdl.is_active = 1)",
                 ],
             ],
             'group_by' => [
@@ -375,7 +396,7 @@ return [
                     'label' => 'Sub Courses List',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), '—')",
+                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), 'No Sub Courses')",
                     'filter_sql' => "(SELECT GROUP_CONCAT(sc.course_name SEPARATOR ', ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0))",
                 ],
                 'tbl_courses.enrolled_learners_count' => [
@@ -521,6 +542,34 @@ return [
                     'operator' => '=',
                     'second' => 'tbl_assignedusers.id',
                 ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT tea.assigned_id, SUBSTRING_INDEX(GROUP_CONCAT(tea.exam_result ORDER BY tea.id DESC), ',', 1) as latest_result FROM tbl_exam_attempts as tea WHERE tea.deleted_at IS NULL AND tea.assigned_id IS NOT NULL GROUP BY tea.assigned_id) as _agg_exam_assign"),
+                    'first' => '_agg_exam_assign.assigned_id',
+                    'operator' => '=',
+                    'second' => 'tbl_assignedusers.id',
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT CONCAT(tea.user_id, '_', tea.course_id) as uc_key, SUBSTRING_INDEX(GROUP_CONCAT(tea.exam_result ORDER BY tea.id DESC), ',', 1) as latest_result FROM tbl_exam_attempts as tea WHERE tea.deleted_at IS NULL GROUP BY tea.user_id, tea.course_id) as _agg_exam_uc"),
+                    'first' => '_agg_exam_uc.uc_key',
+                    'operator' => '=',
+                    'second' => new \Illuminate\Database\Query\Expression("CONCAT(tbl_assignedusers.user_id, '_', tbl_assignedusers.course_id)"),
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT DISTINCT CONCAT(car.user_id, '_', cdl.course_id) as uc_key FROM tbl_course_assessment_result as car JOIN tbl_course_documents_list as cdl ON cdl.id = car.course_document_id WHERE car.deleted_at IS NOT NULL) as _agg_reassigned"),
+                    'first' => '_agg_reassigned.uc_key',
+                    'operator' => '=',
+                    'second' => new \Illuminate\Database\Query\Expression("CONCAT(tbl_assignedusers.user_id, '_', tbl_assignedusers.course_id)"),
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT id, course_name FROM tbl_courses WHERE deleted_at IS NULL) as _parent_course"),
+                    'first' => '_parent_course.id',
+                    'operator' => '=',
+                    'second' => 'tbl_courses.parent_id',
+                ],
             ],
             'conditions' => [
                 ['tbl_assignedusers.deleted_at', 'IS NULL'],
@@ -555,8 +604,8 @@ return [
                     'label' => 'Parent Course Name',
                     'type' => 'text',
                     'default' => true,
-                    'raw_select' => "COALESCE((SELECT p.course_name FROM tbl_courses as p WHERE p.id = tbl_courses.parent_id AND p.deleted_at IS NULL LIMIT 1), 'None (Main Course)')",
-                    'filter_sql' => "(SELECT p.course_name FROM tbl_courses as p WHERE p.id = tbl_courses.parent_id AND p.deleted_at IS NULL LIMIT 1)",
+                    'raw_select' => "COALESCE(_parent_course.course_name, 'None (Main Course)')",
+                    'filter_sql' => "_parent_course.course_name",
                 ],
                 'tbl_assignedusers.created_at' => [
                     'label' => 'Assigned Date',
@@ -601,16 +650,16 @@ return [
                     'type' => 'select',
                     'options' => ['Pass' => 'Pass', 'Fail' => 'Fail', 'Not Attempted' => 'Not Attempted'],
                     'default' => true,
-                    'raw_select' => "CASE WHEN (SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE (tea.assigned_id = tbl_assignedusers.id OR (tea.user_id = tbl_assignedusers.user_id AND tea.course_id = tbl_assignedusers.course_id)) AND tea.deleted_at IS NULL ORDER BY tea.id DESC LIMIT 1) = 'Passed' THEN 'Pass' WHEN (SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE (tea.assigned_id = tbl_assignedusers.id OR (tea.user_id = tbl_assignedusers.user_id AND tea.course_id = tbl_assignedusers.course_id)) AND tea.deleted_at IS NULL ORDER BY tea.id DESC LIMIT 1) = 'Failed' THEN 'Fail' WHEN tbl_assignedusers.status = 3 THEN 'Pass' ELSE 'Not Attempted' END",
-                    'filter_sql' => "CASE WHEN (SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE (tea.assigned_id = tbl_assignedusers.id OR (tea.user_id = tbl_assignedusers.user_id AND tea.course_id = tbl_assignedusers.course_id)) AND tea.deleted_at IS NULL ORDER BY tea.id DESC LIMIT 1) = 'Passed' THEN 'Pass' WHEN (SELECT tea.exam_result FROM tbl_exam_attempts as tea WHERE (tea.assigned_id = tbl_assignedusers.id OR (tea.user_id = tbl_assignedusers.user_id AND tea.course_id = tbl_assignedusers.course_id)) AND tea.deleted_at IS NULL ORDER BY tea.id DESC LIMIT 1) = 'Failed' THEN 'Fail' WHEN tbl_assignedusers.status = 3 THEN 'Pass' ELSE 'Not Attempted' END",
+                    'raw_select' => "CASE WHEN COALESCE(_agg_exam_assign.latest_result, _agg_exam_uc.latest_result) = 'Passed' THEN 'Pass' WHEN COALESCE(_agg_exam_assign.latest_result, _agg_exam_uc.latest_result) = 'Failed' THEN 'Fail' WHEN tbl_assignedusers.status = 3 THEN 'Pass' ELSE 'Not Attempted' END",
+                    'filter_sql' => "CASE WHEN COALESCE(_agg_exam_assign.latest_result, _agg_exam_uc.latest_result) = 'Passed' THEN 'Pass' WHEN COALESCE(_agg_exam_assign.latest_result, _agg_exam_uc.latest_result) = 'Failed' THEN 'Fail' WHEN tbl_assignedusers.status = 3 THEN 'Pass' ELSE 'Not Attempted' END",
                 ],
                 'tbl_assignedusers.comments' => [
                     'label' => 'Assignment Type (Assigned / Reassigned)',
                     'type' => 'select',
                     'options' => ['Assigned' => 'Assigned', 'Reassigned' => 'Reassigned'],
                     'default' => true,
-                    'raw_select' => "CASE WHEN EXISTS (SELECT 1 FROM tbl_course_assessment_result as car JOIN tbl_course_documents_list as cdl ON cdl.id = car.course_document_id WHERE car.user_id = tbl_assignedusers.user_id AND cdl.course_id = tbl_assignedusers.course_id AND car.deleted_at IS NOT NULL) THEN 'Reassigned' ELSE 'Assigned' END",
-                    'filter_sql' => "CASE WHEN EXISTS (SELECT 1 FROM tbl_course_assessment_result as car JOIN tbl_course_documents_list as cdl ON cdl.id = car.course_document_id WHERE car.user_id = tbl_assignedusers.user_id AND cdl.course_id = tbl_assignedusers.course_id AND car.deleted_at IS NOT NULL) THEN 'Reassigned' ELSE 'Assigned' END",
+                    'raw_select' => "CASE WHEN _agg_reassigned.uc_key IS NOT NULL THEN 'Reassigned' ELSE 'Assigned' END",
+                    'filter_sql' => "CASE WHEN _agg_reassigned.uc_key IS NOT NULL THEN 'Reassigned' ELSE 'Assigned' END",
                 ],
             ],
             'group_by' => [
@@ -665,23 +714,30 @@ return [
                 ],
                 [
                     'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT CONCAT(car_sub.user_id, '_', car_sub.course_document_id) as ud_key, SUBSTRING_INDEX(GROUP_CONCAT(car_sub.id ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car_sub.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car_sub.id DESC), ',', 1) as best_id FROM tbl_course_assessment_result as car_sub WHERE car_sub.deleted_at IS NULL GROUP BY car_sub.user_id, car_sub.course_document_id) as _car_doc_map"),
+                    'first' => '_car_doc_map.ud_key',
+                    'operator' => '=',
+                    'second' => new \Illuminate\Database\Query\Expression("CONCAT(tbl_assignedusers.user_id, '_', tbl_course_documents_list.id)"),
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => new \Illuminate\Database\Query\Expression("(SELECT CONCAT(car_sub.user_id, '_', car_sub.assign_id) as ua_key, SUBSTRING_INDEX(GROUP_CONCAT(car_sub.id ORDER BY (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(car_sub.results, '$.pass_or_fail')) = 'Passed' THEN 1 ELSE 0 END) DESC, car_sub.id DESC), ',', 1) as best_id FROM tbl_course_assessment_result as car_sub WHERE car_sub.deleted_at IS NULL AND car_sub.assign_id IS NOT NULL GROUP BY car_sub.user_id, car_sub.assign_id) as _car_assign_map"),
+                    'first' => '_car_assign_map.ua_key',
+                    'operator' => '=',
+                    'second' => new \Illuminate\Database\Query\Expression("CONCAT(tbl_assignedusers.user_id, '_', tbl_assignedusers.id)"),
+                ],
+                [
+                    'type' => 'leftJoin',
                     'table' => 'tbl_course_assessment_result',
                     'first' => 'tbl_course_assessment_result.id',
                     'operator' => '=',
-                    'second' => new \Illuminate\Database\Query\Expression("(
-                        SELECT car_sub.id 
-                        FROM tbl_course_assessment_result as car_sub 
-                        WHERE car_sub.user_id = tbl_assignedusers.user_id 
-                          AND car_sub.course_document_id = tbl_course_documents_list.id 
-                          AND car_sub.deleted_at IS NULL 
-                        ORDER BY car_sub.id DESC 
-                        LIMIT 1
-                    )"),
+                    'second' => new \Illuminate\Database\Query\Expression("COALESCE(_car_doc_map.best_id, _car_assign_map.best_id)"),
                 ],
             ],
             'conditions' => [
                 ['tbl_course_documents_list.type', '=', 6],
                 ['tbl_course_documents_list.is_delete', '=', 0],
+                ['tbl_course_documents_list.is_active', '=', 1],
                 ['tbl_assignedusers.deleted_at', 'IS NULL'],
             ],
             'fields' => [
@@ -717,7 +773,7 @@ return [
                     'label' => 'Sub Courses List',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), '—')",
+                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), 'No Sub Courses')",
                     'filter_sql' => "(SELECT GROUP_CONCAT(sc.course_name SEPARATOR ', ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0))",
                 ],
                 'tbl_course_documents_list.file_name' => [
@@ -865,9 +921,9 @@ return [
                         FROM tbl_exam_attempts as tea_sub 
                         WHERE tea_sub.user_id = tbl_assignedusers.user_id 
                           AND tea_sub.exam_id = tbl_assignment_exams.id 
-                          AND tea_sub.course_id = tbl_assignedusers.course_id 
+                          AND (tea_sub.assigned_id = tbl_assignedusers.id OR tea_sub.course_id = tbl_assignedusers.course_id)
                           AND tea_sub.deleted_at IS NULL 
-                        ORDER BY tea_sub.id DESC 
+                        ORDER BY (CASE WHEN tea_sub.exam_result = 'Passed' THEN 1 ELSE 0 END) DESC, tea_sub.id DESC 
                         LIMIT 1
                     )"),
                 ],
@@ -875,6 +931,7 @@ return [
             'conditions' => [
                 ['tbl_course_documents_list.type', '=', 7],
                 ['tbl_course_documents_list.is_delete', '=', 0],
+                ['tbl_course_documents_list.is_active', '=', 1],
                 ['tbl_assignedusers.deleted_at', 'IS NULL'],
             ],
             'fields' => [
@@ -910,7 +967,7 @@ return [
                     'label' => 'Sub Courses List',
                     'type' => 'text',
                     'default' => false,
-                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), '—')",
+                    'raw_select' => "COALESCE((SELECT GROUP_CONCAT(sc.course_name SEPARATOR ' || ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0)), 'No Sub Courses')",
                     'filter_sql' => "(SELECT GROUP_CONCAT(sc.course_name SEPARATOR ', ') FROM tbl_courses as sc WHERE sc.parent_id = tbl_courses.id AND sc.deleted_at IS NULL AND (sc.is_delete IS NULL OR sc.is_delete = 0))",
                 ],
                 'tbl_assignment_exams.name' => [
@@ -1317,8 +1374,8 @@ return [
                     'label' => 'Total Assessments Assigned',
                     'type' => 'number',
                     'default' => true,
-                    'raw_select' => "(SELECT COUNT(DISTINCT CONCAT(tbl_assignedusers.user_id, '_', cdl.id)) FROM tbl_assignedusers JOIN users ON users.id = tbl_assignedusers.user_id JOIN tbl_course_documents_list as cdl ON cdl.course_id = tbl_assignedusers.course_id WHERE users.department = departments.id AND cdl.type = 6 AND cdl.is_delete = 0 AND tbl_assignedusers.deleted_at IS NULL)",
-                    'filter_sql' => "(SELECT COUNT(DISTINCT CONCAT(tbl_assignedusers.user_id, '_', cdl.id)) FROM tbl_assignedusers JOIN users ON users.id = tbl_assignedusers.user_id JOIN tbl_course_documents_list as cdl ON cdl.course_id = tbl_assignedusers.course_id WHERE users.department = departments.id AND cdl.type = 6 AND cdl.is_delete = 0 AND tbl_assignedusers.deleted_at IS NULL)",
+                    'raw_select' => "(SELECT COUNT(DISTINCT CONCAT(tbl_assignedusers.user_id, '_', cdl.id)) FROM tbl_assignedusers JOIN users ON users.id = tbl_assignedusers.user_id JOIN tbl_course_documents_list as cdl ON cdl.course_id = tbl_assignedusers.course_id WHERE users.department = departments.id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1 AND tbl_assignedusers.deleted_at IS NULL)",
+                    'filter_sql' => "(SELECT COUNT(DISTINCT CONCAT(tbl_assignedusers.user_id, '_', cdl.id)) FROM tbl_assignedusers JOIN users ON users.id = tbl_assignedusers.user_id JOIN tbl_course_documents_list as cdl ON cdl.course_id = tbl_assignedusers.course_id WHERE users.department = departments.id AND cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1 AND tbl_assignedusers.deleted_at IS NULL)",
                 ],
                 'departments.total_assessments_passed' => [
                     'label' => 'Total Assessments Passed',

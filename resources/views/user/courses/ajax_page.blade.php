@@ -450,8 +450,14 @@
                                                                                 ->where(function($q) use ($courses_data) {
                                                                                     if ($courses_data->id) {
                                                                                         $q->where('assign_id', $courses_data->id)
-                                                                                          ->orWhereNull('assign_id')
-                                                                                          ->orWhere('assign_id', 0);
+                                                                                          ->orWhere(function($legacyQ) use ($courses_data) {
+                                                                                              $legacyQ->where(function($nullQ) {
+                                                                                                  $nullQ->whereNull('assign_id')->orWhere('assign_id', 0);
+                                                                                              });
+                                                                                              if ($courses_data->created_at) {
+                                                                                                  $legacyQ->where('created_at', '>=', $courses_data->created_at);
+                                                                                              }
+                                                                                          });
                                                                                     }
                                                                                 })
                                                                                 ->where('user_id', $courses_data->user_id ?? \Illuminate\Support\Facades\Auth::id())

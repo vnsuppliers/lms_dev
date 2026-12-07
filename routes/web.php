@@ -187,7 +187,7 @@ Route::get('logout', [LoginController::class, 'logout']);
 
 //category
     Route::post('storecategory',[IndexController::class, 'category_store']);
-    Route::get('category_destroy', [IndexController::class, 'category_destroy']);
+    Route::match(['get', 'post'], 'category_destroy', [IndexController::class, 'category_destroy']);
     Route::get('getSubcategories', [IndexController::class, 'getSubcategories']);
 //Roles
     Route::post('storerole',[IndexController::class, 'role_store']);

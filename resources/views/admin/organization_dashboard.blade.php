@@ -568,18 +568,21 @@
                                             </select>
                                         </div>
                                     </div>
-                                    <!-- <div class="form-group row"> 
-                                        <div id="custom-range" class="form-group row" style="display: none;">
-                                            <div class="col-sm-6 my-2">
-                                                <label for="from_date">From Date:</label>
-                                                <input type="date" id="from_date" name="from_date" class="form-control" value="{{ request()->input('from_date') }}">
+                                    <div id="course-custom-range" class="col-12 mt-2" style="{{ request()->input('course_created_date') == '5' ? '' : 'display: none;' }}">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-sm-5">
+                                                <label for="course_from_date" class="form-label mb-1 small text-muted">From Date:</label>
+                                                <input type="date" id="course_from_date" name="course_from_date" class="form-control form-control-sm" value="{{ request()->input('course_from_date') }}">
                                             </div>
-                                            <div class="col-sm-6 my-2">
-                                                <label for="to_date">To Date:</label>
-                                                <input type="date" id="to_date" name="to_date" class="form-control" value="{{ request()->input('to_date') }}">
+                                            <div class="col-sm-5">
+                                                <label for="course_to_date" class="form-label mb-1 small text-muted">To Date:</label>
+                                                <input type="date" id="course_to_date" name="course_to_date" class="form-control form-control-sm" value="{{ request()->input('course_to_date') }}">
+                                            </div>
+                                            <div class="col-sm-2">
+                                                <button type="button" id="apply-course-custom-range" class="btn btn-primary btn-sm w-100">Apply</button>
                                             </div>
                                         </div>
-                                    </div> -->
+                                    </div>
                                 </div>
                                 <div class="row">
                                     <div class="col-12">
@@ -606,7 +609,23 @@
                                                 <option value="2" @if(request()->input('enroll_created_date') == '2') selected @endif>Yesterday</option>
                                                 <option value="3" @if(request()->input('enroll_created_date') == '3') selected @endif>Last week</option>
                                                 <option value="4" @if(request()->input('enroll_created_date') == '4') selected @endif>This month</option>
+                                                <option value="5" @if(request()->input('enroll_created_date') == '5') selected @endif>Custom Range</option>
                                             </select>
+                                        </div>
+                                    </div>
+                                    <div id="enroll-custom-range" class="col-12 mt-2" style="{{ request()->input('enroll_created_date') == '5' ? '' : 'display: none;' }}">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-sm-5">
+                                                <label for="enroll_from_date" class="form-label mb-1 small text-muted">From Date:</label>
+                                                <input type="date" id="enroll_from_date" name="enroll_from_date" class="form-control form-control-sm" value="{{ request()->input('enroll_from_date') }}">
+                                            </div>
+                                            <div class="col-sm-5">
+                                                <label for="enroll_to_date" class="form-label mb-1 small text-muted">To Date:</label>
+                                                <input type="date" id="enroll_to_date" name="enroll_to_date" class="form-control form-control-sm" value="{{ request()->input('enroll_to_date') }}">
+                                            </div>
+                                            <div class="col-sm-2">
+                                                <button type="button" id="apply-enroll-custom-range" class="btn btn-primary btn-sm w-100">Apply</button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -1417,7 +1436,7 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    var xValues = @json($xvalues);
+    var xValues = @json($enrollXvalues);
     var assignedYValues = @json($assignedyvalues);
 
     new Chart("enrollmentchart", {
@@ -1473,7 +1492,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
 <script>
-    var xValues = <?php echo json_encode($xvalues); ?>;
+    var xValues = <?php echo json_encode($courseXvalues); ?>;
 
     //alert(xValues);
     var yValues = <?php echo json_encode($courses_graph_count); ?>;
@@ -1692,7 +1711,7 @@ document.addEventListener('DOMContentLoaded', function() {
     
 
     <script type="text/javascript">
-        $('.filters').change(function(){
+        function applyDashboardFilters() {
             var category_id = $('#category_id').val();
             var course_category_id = $('#course_category_id').val();
             var course_created_category_id = $('#course_created_category_id').val();
@@ -1703,10 +1722,93 @@ document.addEventListener('DOMContentLoaded', function() {
             var course_created_date = $('#course_created_date').val();
             var assesment_category = $('#assesment_category').val();
             var cat_id = $('#cat_id').val();
+            var course_from_date = course_created_date === '5' ? ($('#course_from_date').val() || '') : '';
+            var course_to_date = course_created_date === '5' ? ($('#course_to_date').val() || '') : '';
+            var enroll_from_date = enroll_created_date === '5' ? ($('#enroll_from_date').val() || '') : '';
+            var enroll_to_date = enroll_created_date === '5' ? ($('#enroll_to_date').val() || '') : '';
 
+            window.location.href = "{{url('organizationdashboard')}}?category_id=" + category_id
+                + '&course_category_id=' + course_category_id
+                + '&cat_id=' + cat_id
+                + '&course_created_category_id=' + course_created_category_id
+                + '&highperform_category_id=' + highperform_category_id
+                + '&lowperform_category_id=' + lowperform_category_id
+                + '&department_id=' + department_id
+                + '&enroll_created_date=' + enroll_created_date
+                + '&assesment_category=' + assesment_category
+                + '&course_created_date=' + course_created_date
+                + '&course_from_date=' + encodeURIComponent(course_from_date)
+                + '&course_to_date=' + encodeURIComponent(course_to_date)
+                + '&enroll_from_date=' + encodeURIComponent(enroll_from_date)
+                + '&enroll_to_date=' + encodeURIComponent(enroll_to_date);
+        }
 
+        function toggleCustomRangeBoxes() {
+            if ($('#course_created_date').val() === '5') {
+                $('#course-custom-range').show();
+            } else {
+                $('#course-custom-range').hide();
+                $('#course_from_date').val('');
+                $('#course_to_date').val('');
+            }
 
-             window.location.href="{{url('organizationdashboard')}}?category_id="+category_id+'&course_category_id='+course_category_id+'&cat_id='+cat_id+'&course_created_category_id='+course_created_category_id+'&highperform_category_id='+highperform_category_id+'&lowperform_category_id='+lowperform_category_id+'&department_id='+department_id+'&enroll_created_date='+enroll_created_date+'&assesment_category='+assesment_category+'&course_created_date='+course_created_date;
+            if ($('#enroll_created_date').val() === '5') {
+                $('#enroll-custom-range').show();
+            } else {
+                $('#enroll-custom-range').hide();
+                $('#enroll_from_date').val('');
+                $('#enroll_to_date').val('');
+            }
+        }
+
+        $(document).ready(function() {
+            toggleCustomRangeBoxes();
+        });
+
+        $('.filters').change(function(){
+            var changedId = $(this).attr('id');
+            toggleCustomRangeBoxes();
+
+            if (changedId === 'course_created_date' && $(this).val() === '5') {
+                if (!$('#course_from_date').val() || !$('#course_to_date').val()) {
+                    return;
+                }
+            }
+            if (changedId === 'enroll_created_date' && $(this).val() === '5') {
+                if (!$('#enroll_from_date').val() || !$('#enroll_to_date').val()) {
+                    return;
+                }
+            }
+
+            applyDashboardFilters();
+        });
+
+        $('#apply-course-custom-range').click(function() {
+            var fromDate = $('#course_from_date').val();
+            var toDate = $('#course_to_date').val();
+            if (!fromDate || !toDate) {
+                alert('Please select both From Date and To Date for Courses Created.');
+                return;
+            }
+            if (fromDate > toDate) {
+                alert('From Date cannot be greater than To Date.');
+                return;
+            }
+            applyDashboardFilters();
+        });
+
+        $('#apply-enroll-custom-range').click(function() {
+            var fromDate = $('#enroll_from_date').val();
+            var toDate = $('#enroll_to_date').val();
+            if (!fromDate || !toDate) {
+                alert('Please select both From Date and To Date for Enrollment.');
+                return;
+            }
+            if (fromDate > toDate) {
+                alert('From Date cannot be greater than To Date.');
+                return;
+            }
+            applyDashboardFilters();
         });
     </script>
 
