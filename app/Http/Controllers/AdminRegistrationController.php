@@ -176,6 +176,8 @@ for ($i = 0; $i < 7; $i++) {
  $course_createdOption = $request->input('course_created_date');
 
     $xvalues = ['Sunday','Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    $enrollXvalues = $xvalues;
+    $courseXvalues = $xvalues;
     $assignedyvalues = array_fill(0, 7, 0); // Initialize with zeros
 
     // Initialize date variables
@@ -262,6 +264,43 @@ for ($i = 0; $i < 7; $i++) {
     }
 
     //dd($assignedyvalues); 
+} elseif ($filterOption === '5') {
+    $fromInput = $request->input('enroll_from_date');
+    $toInput = $request->input('enroll_to_date');
+    if ($fromInput && $toInput) {
+        $startDate = Carbon::parse($fromInput)->startOfDay();
+        $endDate = Carbon::parse($toInput)->startOfDay();
+        if ($startDate->gt($endDate)) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+        $daysCount = $startDate->diffInDays($endDate) + 1;
+        if ($daysCount <= 31) {
+            $enrollXvalues = [];
+            $assignedyvalues = [];
+            $currentDate = $startDate->copy();
+            while ($currentDate <= $endDate) {
+                $enrollXvalues[] = $currentDate->format('d M');
+                $assignedyvalues[] = AsignedUser::whereDate('created_at', $currentDate->format('Y-m-d'))
+                    ->when($request->course_category_id, function ($q) use ($request) {
+                        return $q->where('category_id', $request->course_category_id);
+                    })
+                    ->count();
+                $currentDate->addDay();
+            }
+        } else {
+            $assignedyvalues = array_fill(0, 7, 0);
+            $currentDate = $startDate->copy();
+            while ($currentDate <= $endDate) {
+                $dayOfWeek = $currentDate->dayOfWeek;
+                $assignedyvalues[$dayOfWeek] += AsignedUser::whereDate('created_at', $currentDate->format('Y-m-d'))
+                    ->when($request->course_category_id, function ($q) use ($request) {
+                        return $q->where('category_id', $request->course_category_id);
+                    })
+                    ->count();
+                $currentDate->addDay();
+            }
+        }
+    }
 } else {
     // Default filter (same as option 1)
     $startDate = Carbon::today();
@@ -358,6 +397,43 @@ for ($i = 0; $i < 7; $i++) {
     }
 
     //dd($assignedyvalues); 
+} elseif ($course_createdOption === '5') {
+    $fromInput = $request->input('course_from_date');
+    $toInput = $request->input('course_to_date');
+    if ($fromInput && $toInput) {
+        $startDate = Carbon::parse($fromInput)->startOfDay();
+        $endDate = Carbon::parse($toInput)->startOfDay();
+        if ($startDate->gt($endDate)) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+        $daysCount = $startDate->diffInDays($endDate) + 1;
+        if ($daysCount <= 31) {
+            $courseXvalues = [];
+            $courses_graph_count = [];
+            $currentDate = $startDate->copy();
+            while ($currentDate <= $endDate) {
+                $courseXvalues[] = $currentDate->format('d M');
+                $courses_graph_count[] = Courses::whereDate('created_at', $currentDate->format('Y-m-d'))
+                    ->when($request->course_created_category_id, function ($q) use ($request) {
+                        return $q->where('category_id', $request->course_created_category_id);
+                    })
+                    ->count();
+                $currentDate->addDay();
+            }
+        } else {
+            $courses_graph_count = array_fill(0, 7, 0);
+            $currentDate = $startDate->copy();
+            while ($currentDate <= $endDate) {
+                $dayOfWeek = $currentDate->dayOfWeek;
+                $courses_graph_count[$dayOfWeek] += Courses::whereDate('created_at', $currentDate->format('Y-m-d'))
+                    ->when($request->course_created_category_id, function ($q) use ($request) {
+                        return $q->where('category_id', $request->course_created_category_id);
+                    })
+                    ->count();
+                $currentDate->addDay();
+            }
+        }
+    }
 } else {
     // Default filter (same as option 1)
     $startDate = Carbon::today();
@@ -577,7 +653,7 @@ $chartData = [
 ];
 
 //dd($assignedyvalues);
-       return view('admin.organization_dashboard',compact('request','courses_count','active_courses_count','assigned_courses_count','expire_courses_count','user_count','category_list','user_today_logins','xvalues','assignedyvalues','loginyvalues','inprogress_courses_count','categoriesCounts','topCourses','leastCompletedCourses','courses_graph_count','completed_course_count','pending_course_count','user_active_count','user_enrolled_count','userChartLabels', 'userChartData','department_list','chartData','inactive_courses_count','oneweekCoursescount'));
+       return view('admin.organization_dashboard',compact('request','courses_count','active_courses_count','assigned_courses_count','expire_courses_count','user_count','category_list','user_today_logins','xvalues','enrollXvalues','courseXvalues','assignedyvalues','loginyvalues','inprogress_courses_count','categoriesCounts','topCourses','leastCompletedCourses','courses_graph_count','completed_course_count','pending_course_count','user_active_count','user_enrolled_count','userChartLabels', 'userChartData','department_list','chartData','inactive_courses_count','oneweekCoursescount'));
     }
 
 
@@ -3569,7 +3645,7 @@ public function add_group_to_user(Request $request)
         return response()->json(['error' => 'Category not found'], 404);
     }
 
-    if (!empty($category->image)) {
+    if (!empty($category->image) && file_exists(storage_path('app/public/' . $category->image))) {
             $category_image = url("storage/app/public/" . $category->image);
         } else {
             $category_image = url("public/images/course.jpg"); // Default image URL
@@ -3595,7 +3671,7 @@ public function add_group_to_user(Request $request)
                               }
 
           $course_image = null;
-        if (!empty($course->course_image)) {
+        if (!empty($course->course_image) && file_exists(storage_path('app/public/' . $course->course_image))) {
             $course_image = url("storage/app/public/" . $course->course_image);
         } else {
             $course_image = url("public/images/course.jpg"); // Default image URL
@@ -3669,9 +3745,6 @@ public function get_courses_based_on_filters(Request $request)
     foreach ($list as $key => $course) {
          $assign = Asigneduser::where(['course_id'=>$course->id,'user_id'=>$request->user_id])->first();
          $assign_id = $assign->id??0;
-         $reassign_button = $assign
-             ? '<button type="button" class="btn btn-sm btn-outline-primary ms-2 reassign-course" data-course-id="'.$course->id.'" data-user-id="'.$request->user_id.'">Reassign</button>'
-             : '';
 
         $checked='';$course_image = null;
         if(!empty($assign)) {$checked='Checked';}
@@ -3703,7 +3776,7 @@ public function get_courses_based_on_filters(Request $request)
 
                                          <label class="custom-control-label" for="aztoggle-'.$course->id.'"></label>
 
-                                    </div>'.$reassign_button.'</div>
+                                    </div></div>
 
                             </td>
                         </tr>';

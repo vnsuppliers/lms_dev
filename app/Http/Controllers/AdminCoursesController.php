@@ -57,7 +57,6 @@ class AdminCoursesController extends Controller
         }
 
         if ($request->active === null || !isset($request->active)) {
-            dd('hi');
             $request->merge(['active' => 1]);
         }
 
@@ -75,8 +74,8 @@ class AdminCoursesController extends Controller
     //dd($validation->errors());
 
         if ($validation->fails()) {
-            $errorMessage = $validation->errors()->first('category_id');
-            return redirect('coursecatalog?tab=1')->with('error',$errorMessage);
+            $errorMessage = $validation->errors()->first();
+            return redirect()->back()->withInput()->with('error', $errorMessage);
         }
 
         $courseData = $request->except(['_token','documents','save_as_draft','content_type']);
@@ -375,7 +374,7 @@ public function fetch_signleCourse_userData(Request $request)
         $responseData['status'] = 0;
     } else {
         // Create the assignment
-        AsignedUser::firstOrCreate([
+        $assignment = AsignedUser::firstOrCreate([
             'user_id' => $user_id,
             'course_id' => $course->id,
         ], [
@@ -384,6 +383,9 @@ public function fetch_signleCourse_userData(Request $request)
         ]);
 
         $responseData['status'] = 1;
+        $responseData['assigned_date'] = $assignment->created_at
+            ? \Carbon\Carbon::parse($assignment->created_at)->format('M d, Y')
+            : date('M d, Y');
     }
 
     // Prepare the success message
@@ -391,13 +393,18 @@ public function fetch_signleCourse_userData(Request $request)
         $responseData['message'] = 'Course Removed Successfully.';
     } else {
         $email = Mail_templates::where('title','Assigning Courses')->first();
-        //dd($email);
-            $content=str_replace('[Course_name]',$course->course_name,$email->template);
-                Mail::send([], [], function ($message) use($user,$email,$content) {
-              $message->to($user->email)
-                ->subject($email->subject)
-                ->setBody($content, 'text/html'); 
-            });
+        if ($email && $user && !empty($user->email)) {
+            $content = str_replace('[Course_name]', $course->course_name, $email->template);
+            try {
+                Mail::send([], [], function ($message) use ($user, $email, $content) {
+                    $message->to($user->email)
+                        ->subject($email->subject)
+                        ->setBody($content, 'text/html');
+                });
+            } catch (\Throwable $e) {
+                \Log::warning('fetch_signleCourse_userData mail failed: ' . $e->getMessage());
+            }
+        }
                 Notifications::create([
                 'user_id' => $user_id,
                  'href_url' => url('user_courses'),
@@ -569,6 +576,7 @@ public function fetch_course_details(Request $request) {
 
     $users_lists = User::with(['departmentdetails', 'designationdetails', 'assigned_users' => function($q) use ($course) {
             $q->where('course_id', $course->id)
+            ->orderByDesc('id')
             ->with('assigned_exam_datas.exam_details'); 
         }])
         ->where('active', 1)
@@ -971,13 +979,14 @@ public function add_assessment_path_to_user(Request $request)
 
             $assign = Asigneduser::with('assigned_exam_datas.exam_details')
                 ->where(['course_id' => $courseId, 'user_id' => $user->id])
+                ->orderByDesc('id')
                 ->first();
 
             $assign_id = $assign->id ?? 0;
 
             if (!empty($assign_id)) {
                 $checked = 'Checked';
-                $assign_created_at = $assign->created_at ? \Carbon\Carbon::parse($assign->created_at)->format("M d, Y") : "";
+                $assign_created_at = $assign->created_at ? 'Assigned Date: ' . \Carbon\Carbon::parse($assign->created_at)->format("M d, Y") : "";
             } else {
                 $assign_created_at = "";
             }

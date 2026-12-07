@@ -592,6 +592,13 @@ $(document).ready(function() {
     });
 });
 
+$('body').on('keydown', '.course_user_search_da', function(e) {
+    if (e.key === 'Enter' || e.which === 13) {
+        e.preventDefault();
+        $(this).closest('.d-flex').find('.search_course_to_user_button').trigger('click');
+    }
+});
+
 $('body').on('click', '.search_course_to_user_button', function() {
     var search_query = $('.course_user_search_da').val();
     var course_id = $('#hiddencourse_id').val();
@@ -776,12 +783,13 @@ $('body').on('click', '.search_course_to_user_button', function() {
         $(this).parents('tr').find('.admin_upload_list').addClass('active_admin_upload_list');
     });
  $('body').on('change','.user_single_check_ajax', function() {
-                        
-                            var courseId = $(this).data('course_id');
-                            var category_id = $(this).data('category_id');
+                            var $checkbox = $(this);
+                            var $dateDiv = $checkbox.closest('td').find('div').not('.custom-control').first();
+                            var courseId = $checkbox.data('course_id');
+                            var category_id = $checkbox.data('category_id');
                            
-                            var userid = $(this).data('user_id');
-                            var isChecked = $(this).prop('checked');
+                            var userid = $checkbox.data('user_id');
+                            var isChecked = $checkbox.prop('checked');
                             // console.log(courseId,assignedUserId,userid);
                             if (isChecked) {
                                 var status =1;
@@ -799,6 +807,9 @@ $('body').on('click', '.search_course_to_user_button', function() {
                                     },
                                     success: function(response) {
                                         if(status==1){
+                                            if ($dateDiv.length && response.assigned_date) {
+                                                $dateDiv.text('Assigned Date: ' + response.assigned_date);
+                                            }
                                             $.toast({
                                                 heading: 'Success',
                                                 text: 'Course Assigned Successfully.',
@@ -807,6 +818,9 @@ $('body').on('click', '.search_course_to_user_button', function() {
                                                 icon: 'success'
                                             });
                                         }else{
+                                            if ($dateDiv.length) {
+                                                $dateDiv.text('');
+                                            }
                                             $.toast({
                                                 heading: 'warning',
                                                 text: 'Course Removed Successfully.',

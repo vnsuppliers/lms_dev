@@ -438,8 +438,14 @@
 					                                            ->where(function($q) use ($courses_data) {
 					                                                if ($courses_data->id) {
 					                                                    $q->where('assign_id', $courses_data->id)
-					                                                      ->orWhereNull('assign_id')
-					                                                      ->orWhere('assign_id', 0);
+					                                                      ->orWhere(function($legacyQ) use ($courses_data) {
+					                                                          $legacyQ->where(function($nullQ) {
+					                                                              $nullQ->whereNull('assign_id')->orWhere('assign_id', 0);
+					                                                          });
+					                                                          if ($courses_data->created_at) {
+					                                                              $legacyQ->where('created_at', '>=', $courses_data->created_at);
+					                                                          }
+					                                                      });
 					                                                }
 					                                            })
 					                                            ->where('user_id', $courses_data->user_id ?? \Illuminate\Support\Facades\Auth::id())
@@ -514,8 +520,14 @@
 					                                            ->where(function($q) use ($courses_data) {
 					                                                if ($courses_data->id) {
 					                                                    $q->where('assign_id', $courses_data->id)
-					                                                      ->orWhereNull('assign_id')
-					                                                      ->orWhere('assign_id', 0);
+					                                                      ->orWhere(function($legacyQ) use ($courses_data) {
+					                                                          $legacyQ->where(function($nullQ) {
+					                                                              $nullQ->whereNull('assign_id')->orWhere('assign_id', 0);
+					                                                          });
+					                                                          if ($courses_data->created_at) {
+					                                                              $legacyQ->where('created_at', '>=', $courses_data->created_at);
+					                                                          }
+					                                                      });
 					                                                }
 					                                            })
 					                                            ->where('user_id', $courses_data->user_id ?? \Illuminate\Support\Facades\Auth::id())
@@ -543,6 +555,17 @@
 					                                        $exam_attempt = \App\Models\ExamAttempt::where('exam_id', $exam_details->id)
 					                                            ->where('user_id', Auth::id())
 					                                            ->whereIn('course_id', $allCourseIds)
+					                                            ->where(function ($q) use ($courses_data) {
+					                                                $q->where('assigned_id', $courses_data->id)
+					                                                  ->orWhere(function ($sub) use ($courses_data) {
+					                                                      $sub->where(function ($nullQ) {
+					                                                          $nullQ->whereNull('assigned_id')->orWhere('assigned_id', 0);
+					                                                      });
+					                                                      if ($courses_data->created_at) {
+					                                                          $sub->where('created_at', '>=', $courses_data->created_at);
+					                                                      }
+					                                                  });
+					                                            })
 					                                            ->first();
 					                                        if (empty($exam_attempt) || strtolower($exam_attempt->exam_result) !== 'passed') {
 					                                            $assignmentExamsPassed = false;
@@ -609,6 +632,17 @@
 					                                                $attempted = \App\Models\ExamAttempt::where('exam_id', $examId)
 					                                                    ->where('user_id', Auth::id())
 					                                                    ->where('course_id', $activeCourseId)
+					                                                    ->where(function ($q) use ($courses_data) {
+					                                                        $q->where('assigned_id', $courses_data->id)
+					                                                          ->orWhere(function ($sub) use ($courses_data) {
+					                                                              $sub->where(function ($nullQ) {
+					                                                                  $nullQ->whereNull('assigned_id')->orWhere('assigned_id', 0);
+					                                                              });
+					                                                              if ($courses_data->created_at) {
+					                                                                  $sub->where('created_at', '>=', $courses_data->created_at);
+					                                                              }
+					                                                          });
+					                                                    })
 					                                                    ->latest('id')
 					                                                    ->first();
 					                                                $examCourseId = $activeCourseId;

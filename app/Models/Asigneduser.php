@@ -120,15 +120,30 @@ class Asigneduser extends Model
         // If course has assessments, every active assessment must have at least one passing attempt
         if ($hasAssessments) {
             foreach ($activeAssessments as $assessment) {
-                // 1. Direct check by current document ID
+                // 1. Direct check by current assignment ID (or legacy null assign_id created on/after this assignment)
                 if ($preloadedResults !== null) {
                     $passed = $preloadedResults->where('course_document_id', $assessment->id)
-                        ->filter(fn ($res) => ((int)$res->assign_id === (int)$this->id) || ((int)$res->user_id === (int)$this->user_id))
+                        ->filter(function ($res) {
+                            if ((int)$res->assign_id === (int)$this->id) {
+                                return true;
+                            }
+                            return empty($res->assign_id)
+                                && (int)$res->user_id === (int)$this->user_id
+                                && (!$this->created_at || !$res->created_at || $res->created_at >= $this->created_at);
+                        })
                         ->contains(fn ($res) => $res->hasPassed());
                 } else {
                     $passed = Assessment_results::where('course_document_id', $assessment->id)
                         ->where(function ($q) {
-                            $q->where('assign_id', $this->id)->orWhere('user_id', $this->user_id);
+                            $q->where('assign_id', $this->id)
+                              ->orWhere(function ($sub) {
+                                  $sub->where(function ($nullQ) {
+                                      $nullQ->whereNull('assign_id')->orWhere('assign_id', 0);
+                                  })->where('user_id', $this->user_id);
+                                  if ($this->created_at) {
+                                      $sub->where('created_at', '>=', $this->created_at);
+                                  }
+                              });
                         })
                         ->whereNull('deleted_at')
                         ->get()
@@ -149,12 +164,27 @@ class Asigneduser extends Model
 
                     if ($preloadedResults !== null) {
                         $passed = $preloadedResults->whereIn('course_document_id', $matchingDocIds)
-                            ->filter(fn ($res) => ((int)$res->assign_id === (int)$this->id) || ((int)$res->user_id === (int)$this->user_id))
+                            ->filter(function ($res) {
+                                if ((int)$res->assign_id === (int)$this->id) {
+                                    return true;
+                                }
+                                return empty($res->assign_id)
+                                    && (int)$res->user_id === (int)$this->user_id
+                                    && (!$this->created_at || !$res->created_at || $res->created_at >= $this->created_at);
+                            })
                             ->contains(fn ($res) => $res->hasPassed());
                     } else {
                         $passed = Assessment_results::whereIn('course_document_id', $matchingDocIds)
                             ->where(function ($q) {
-                                $q->where('assign_id', $this->id)->orWhere('user_id', $this->user_id);
+                                $q->where('assign_id', $this->id)
+                                  ->orWhere(function ($sub) {
+                                      $sub->where(function ($nullQ) {
+                                          $nullQ->whereNull('assign_id')->orWhere('assign_id', 0);
+                                      })->where('user_id', $this->user_id);
+                                      if ($this->created_at) {
+                                          $sub->where('created_at', '>=', $this->created_at);
+                                      }
+                                  });
                             })
                             ->whereNull('deleted_at')
                             ->get()
@@ -183,15 +213,29 @@ class Asigneduser extends Model
 
                 if ($preloadedExamAttempts !== null) {
                     $passed = $preloadedExamAttempts->where('exam_id', $exam->id)
-                        ->filter(fn ($att) => ((int)$att->assigned_id === (int)$this->id) || (((int)$att->user_id === (int)$this->user_id) && in_array($att->course_id, $courseIds)))
+                        ->filter(function ($att) use ($courseIds) {
+                            if ((int)$att->assigned_id === (int)$this->id) {
+                                return true;
+                            }
+                            return empty($att->assigned_id)
+                                && (int)$att->user_id === (int)$this->user_id
+                                && in_array($att->course_id, $courseIds)
+                                && (!$this->created_at || !$att->created_at || $att->created_at >= $this->created_at);
+                        })
                         ->contains(fn ($att) => strtolower(trim($att->exam_result ?? '')) === 'passed');
                 } else {
                     $passed = ExamAttempt::where('exam_id', $exam->id)
                         ->where(function ($q) use ($courseIds) {
                             $q->where('assigned_id', $this->id)
                               ->orWhere(function ($sub) use ($courseIds) {
-                                  $sub->where('user_id', $this->user_id)
-                                      ->whereIn('course_id', $courseIds);
+                                  $sub->where(function ($nullQ) {
+                                      $nullQ->whereNull('assigned_id')->orWhere('assigned_id', 0);
+                                  })
+                                  ->where('user_id', $this->user_id)
+                                  ->whereIn('course_id', $courseIds);
+                                  if ($this->created_at) {
+                                      $sub->where('created_at', '>=', $this->created_at);
+                                  }
                               });
                         })
                         ->whereRaw('LOWER(exam_result) = ?', ['passed'])

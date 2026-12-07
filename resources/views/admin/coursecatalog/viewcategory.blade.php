@@ -160,16 +160,17 @@
                         </thead>
                         <tbody>
                           @foreach($category_list as $dta)
-                          <tr class="category_check" data-id="{{$dta->id}}"  data-image="{{ !empty($dta->image) ?url('storage/app/public/' . $dta->image): 'public/images/course.jpg' }}" data-cat_name="{{$dta->category_name}}" data-description="{{$dta->description}}" style="cursor:pointer;">
+                          @php
+                              $catImageUrl = (!empty($dta->image) && file_exists(storage_path('app/public/' . $dta->image)))
+                                  ? url('storage/app/public/' . $dta->image)
+                                  : url('public/images/course.jpg');
+                          @endphp
+                          <tr class="category_check" data-id="{{$dta->id}}"  data-image="{{ $catImageUrl }}" data-cat_name="{{$dta->category_name}}" data-description="{{$dta->description}}" style="cursor:pointer;">
                             <!-- <td>{{$loop->iteration}}</td> -->
                             <td>
                               <div class="d-flex align-items-center">
                                 <div class="course-image-sm">
-                                    @if($dta->image)
-                                    <img src="{{ url('storage/app/public/' . $dta->image) }}" class="img-fluid w-100 rounded-3" alt="">
-                                    @else
-                                        <img src="{{ url('public/images/course.jpg') }}" class="img-fluid w-100 rounded-3" alt="">
-                                    @endif
+                                    <img src="{{ $catImageUrl }}" onerror="this.onerror=null;this.src='{{ url('public/images/course.jpg') }}';" class="img-fluid w-100 rounded-3" alt="">
                                 </div>
                                 <div class="ps-3">
                                   <div class="course-name font-weight-bold pb-1">{{$dta->category_name}}</div>
@@ -214,7 +215,7 @@
                         <div class="col-4 col-lg-11">
                           <div class="d-flex align-items-center">
                             <div class="view-course-imagee view-categories-imagee">
-                              <img src="{{ url('public/images/course.jpg') }}" class="img-fluid " alt="course-image">
+                              <img src="{{ url('public/images/course.jpg') }}" onerror="this.onerror=null;this.src='{{ url('public/images/course.jpg') }}';" class="img-fluid " alt="course-image">
                             </div>
                             <div class="ps-3">
                                 <div class="course-name font-weight-bold view-categories-name"></div>
@@ -232,6 +233,7 @@
                                     <li><a class="dropdown-item" id="edit_category_link"  href="{{url('coursecatalog')}}?id="><i class="fa-solid fa-pen-to-square pr-2"></i> Edit</a></li> 
                                     <li><a class="dropdown-item" id="add_category_id" href="{{url('coursecatalog')}}?tab=1&add_category_id="><i class="fa-solid fa-plus pr-2 mr-1"></i>Add Course</a></li>
                                     <!--<li><a class="dropdown-item" id="delete_category_link" href="{{url('category_destroy') }}?id=" title="{{__('Delete')}}" class=""><i class="fa-solid fa-trash" style="padding-right: 13px;"></i>Delete</a></li>-->
+                                    <li id="delete_category" class="dropdown-item cursor-pointer"><i class="fa-solid fa-trash pr-2 text-danger"></i> Delete</li> 
                                 </ul>
                             </div>
                            @endif
@@ -371,6 +373,7 @@
   </div>
 </div>
 </div>
+@include('admin.coursecatalog.delete_category_modal')
 </div>
 
 
@@ -422,6 +425,7 @@
 
             $('#edit_category_link').attr('href', '{{url('coursecatalog')}}?id=' + CategoryId + '&tab=3');
             $('#delete_category_link').attr('href', '{{url('category_destroy')}}?id=' + CategoryId);
+            $('#delete_category').data('id', CategoryId).attr('data-id', CategoryId).data('name', catName).attr('data-name', catName);
             $('#add_category_id').attr('href', '{{url('coursecatalog')}}?add_category_id=' + CategoryId + '&tab=1');
             
             $.ajax({
@@ -439,7 +443,7 @@
                                 <td>
                                   <div class="d-flex align-items-center">
                                     <div class="course-image-sm">
-                                         <img src="${course.course_image}" class="img-fluid w-100 rounded-3" alt="">
+                                         <img src="${course.course_image}" onerror="this.onerror=null;this.src='{{ url('public/images/course.jpg') }}';" class="img-fluid w-100 rounded-3" alt="">
                                     </div>
                                     <div class="ps-3">
                                       <div class="pb-1 course-name font-weight-bold">${course.course_name}</div>
@@ -499,6 +503,13 @@
     }
     });
 }); 
+
+         $('body').on('keydown', '.search_name_course', function(e) {
+             if (e.key === 'Enter' || e.which === 13) {
+                 e.preventDefault();
+                 $(this).closest('.d-flex').find('.search_name_course_button').trigger('click');
+             }
+         });
 
          $('body').on('click', '.search_name_course_button', function() {
     var search_name_course = $('body').find('.search_name_course').val();
@@ -604,4 +615,15 @@
     });
 
     });
+
+
+  // delete category script
+  $(document).on('click','#delete_category',function(e){
+    var id = $(this).data('id');
+    var name = $(this).data('name') || $('.view-categories-name').text() || '';
+    $('#delete_category_id').val(id);
+    $('#deleteCategoryName').text(name);
+    $('#deleteCategoryModal').modal('show');
+  });
+
 </script>

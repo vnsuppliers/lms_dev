@@ -18,9 +18,15 @@
                     $q->orWhere(function($subQ) use ($courseDocIds, $courses_data) {
                         $subQ->whereIn('course_document_id', $courseDocIds)
                             ->where(function($aQ) use ($courses_data) {
-                                $aQ->whereNull('assign_id')
-                                   ->orWhere('assign_id', 0)
-                                   ->orWhere('assign_id', $courses_data->id);
+                                $aQ->where('assign_id', $courses_data->id)
+                                   ->orWhere(function($legacyQ) use ($courses_data) {
+                                       $legacyQ->where(function($nullQ) {
+                                           $nullQ->whereNull('assign_id')->orWhere('assign_id', 0);
+                                       });
+                                       if ($courses_data->created_at) {
+                                           $legacyQ->where('created_at', '>=', $courses_data->created_at);
+                                       }
+                                   });
                             });
                     });
                 }

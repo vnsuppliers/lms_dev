@@ -699,6 +699,49 @@ class ReportService
             ->leftJoin('tbl_groups', 'tbl_groups.id', '=', 'tbl_assignedusers.group_id')
             ->whereNull('tbl_assignedusers.deleted_at');
 
+        if (in_array('learners', $validKeys)) {
+            $query->leftJoin(
+                DB::raw("(SELECT au.user_id, COUNT(DISTINCT au.course_id) as assigned_courses_count, COUNT(DISTINCT CASE WHEN au.status = 3 THEN au.course_id END) as completed_courses_count, COUNT(DISTINCT CASE WHEN au.status = 1 AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00') THEN au.course_id END) as inprogress_courses_count, COUNT(DISTINCT CASE WHEN (au.status = 0 OR au.status = 2 OR au.status IS NULL) AND (c.expiration_date IS NULL OR c.expiration_date >= NOW() OR c.expiration_date = '1970-01-01 00:00:00') THEN au.course_id END) as notstarted_courses_count, COUNT(DISTINCT CASE WHEN au.status != 3 AND c.expiration_date IS NOT NULL AND c.expiration_date != '1970-01-01 00:00:00' AND c.expiration_date < NOW() THEN au.course_id END) as expired_courses_count FROM tbl_assignedusers as au JOIN tbl_courses as c ON c.id = au.course_id WHERE au.deleted_at IS NULL AND c.deleted_at IS NULL AND (c.is_delete IS NULL OR c.is_delete = 0) GROUP BY au.user_id) as _agg_courses"),
+                '_agg_courses.user_id',
+                '=',
+                'users.id'
+            )->leftJoin(
+                DB::raw("(SELECT au.user_id, COUNT(DISTINCT cdl.id) as assigned_assessments_count FROM tbl_assignedusers as au JOIN tbl_course_documents_list as cdl ON cdl.course_id = au.course_id WHERE cdl.type = 6 AND cdl.is_delete = 0 AND cdl.is_active = 1 AND au.deleted_at IS NULL GROUP BY au.user_id) as _agg_assigned_assess"),
+                '_agg_assigned_assess.user_id',
+                '=',
+                'users.id'
+            )->leftJoin(
+                DB::raw("(SELECT car.user_id, COUNT(DISTINCT car.course_document_id) as completed_assessments_count, COUNT(*) as total_rows, AVG(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2))) as avg_pct FROM tbl_course_assessment_result as car WHERE car.deleted_at IS NULL GROUP BY car.user_id) as _agg_assessments"),
+                '_agg_assessments.user_id',
+                '=',
+                'users.id'
+            );
+        }
+
+        if (in_array('enrollments', $validKeys)) {
+            $query->leftJoin(
+                DB::raw("(SELECT tea.assigned_id, SUBSTRING_INDEX(GROUP_CONCAT(tea.exam_result ORDER BY tea.id DESC), ',', 1) as latest_result FROM tbl_exam_attempts as tea WHERE tea.deleted_at IS NULL AND tea.assigned_id IS NOT NULL GROUP BY tea.assigned_id) as _agg_exam_assign"),
+                '_agg_exam_assign.assigned_id',
+                '=',
+                'tbl_assignedusers.id'
+            )->leftJoin(
+                DB::raw("(SELECT CONCAT(tea.user_id, '_', tea.course_id) as uc_key, SUBSTRING_INDEX(GROUP_CONCAT(tea.exam_result ORDER BY tea.id DESC), ',', 1) as latest_result FROM tbl_exam_attempts as tea WHERE tea.deleted_at IS NULL GROUP BY tea.user_id, tea.course_id) as _agg_exam_uc"),
+                '_agg_exam_uc.uc_key',
+                '=',
+                DB::raw("CONCAT(tbl_assignedusers.user_id, '_', tbl_assignedusers.course_id)")
+            )->leftJoin(
+                DB::raw("(SELECT DISTINCT CONCAT(car.user_id, '_', cdl.course_id) as uc_key FROM tbl_course_assessment_result as car JOIN tbl_course_documents_list as cdl ON cdl.id = car.course_document_id WHERE car.deleted_at IS NOT NULL) as _agg_reassigned"),
+                '_agg_reassigned.uc_key',
+                '=',
+                DB::raw("CONCAT(tbl_assignedusers.user_id, '_', tbl_assignedusers.course_id)")
+            )->leftJoin(
+                DB::raw("(SELECT id, course_name FROM tbl_courses WHERE deleted_at IS NULL) as _parent_course"),
+                '_parent_course.id',
+                '=',
+                'tbl_courses.parent_id'
+            );
+        }
+
         // Dedicated Filters if respective source is present
         // 1. Assessment assignment filter
         if (in_array('assessments', $validKeys) && !empty($config['assessment_assignment_filter'])) {
@@ -2184,7 +2227,8 @@ class ReportService
             if (empty($selects)) {
                 $selects = ["{$source['table']}.id as {$source['table']}__id"];
             }
-            if ($sourceKey === 'courses' || in_array('tbl_courses.course_name', $selectedFields) || isset($source['fields']['tbl_courses.course_name'])) {
+            $hasCoursesTable = ($source['table'] === 'tbl_courses') || collect($source['joins'] ?? [])->contains('table', 'tbl_courses');
+            if ($hasCoursesTable && ($sourceKey === 'courses' || in_array('tbl_courses.course_name', $selectedFields) || isset($source['fields']['tbl_courses.course_name']))) {
                 $selects[] = "tbl_courses.id as _meta_course_id";
                 $selects[] = "tbl_courses.parent_id as _meta_parent_id";
                 $selects[] = "(SELECT p.course_name FROM tbl_courses as p WHERE p.id = tbl_courses.parent_id AND p.deleted_at IS NULL LIMIT 1) as _meta_parent_course_name";
@@ -2424,6 +2468,7 @@ class ReportService
                 ->whereIn('course_id', $courseIds)
                 ->where('type', 6)
                 ->where('is_delete', 0)
+                ->where('is_active', 1)
                 ->whereNotNull('file_name')
                 ->where('file_name', '!=', '')
                 ->select('course_id', 'id', 'file_name')
@@ -2486,6 +2531,7 @@ class ReportService
                 ->whereIn('tbl_course_documents_list.course_id', $courseIds)
                 ->where('tbl_course_documents_list.type', 7)
                 ->where('tbl_course_documents_list.is_delete', 0)
+                ->where('tbl_course_documents_list.is_active', 1)
                 ->select('tbl_course_documents_list.course_id', 'tbl_assignment_exams.id', 'tbl_assignment_exams.name')
                 ->distinct()
                 ->get();
@@ -2516,6 +2562,7 @@ class ReportService
                 ->whereIn('tbl_assignedusers.course_id', $courseIds)
                 ->whereNull('tbl_assignedusers.deleted_at')
                 ->select(
+                    'tbl_assignedusers.id as assigned_id',
                     'tbl_assignedusers.course_id',
                     'tbl_assignedusers.status as course_status',
                     'tbl_courses.expiration_date',
@@ -2647,58 +2694,41 @@ class ReportService
                     return [$row->course_id . '_' . $row->exam_id . '_' . $row->user_id => true];
                 });
 
-            // BULK QUERY 4: Assessment Attempts counts (per doc & user)
-            $allAssessAttempts = DB::table('tbl_course_assessment_result')
-                ->join('tbl_course_documents_list', 'tbl_course_documents_list.id', '=', 'tbl_course_assessment_result.course_document_id')
-                ->whereIn('tbl_course_documents_list.course_id', $courseIds)
-                ->whereNull('tbl_course_assessment_result.deleted_at')
-                ->select('tbl_course_assessment_result.course_document_id', 'tbl_course_assessment_result.user_id', DB::raw('COUNT(*) as attempts_count'))
-                ->groupBy('tbl_course_assessment_result.course_document_id', 'tbl_course_assessment_result.user_id')
-                ->get()
-                ->mapWithKeys(function ($row) {
-                    return [$row->course_document_id . '_' . $row->user_id => $row->attempts_count];
-                });
-
-            // BULK QUERY 5: Exam Attempts counts (per exam & user)
-            $allExamAttempts = DB::table('tbl_exam_attempts')
-                ->whereIn('tbl_exam_attempts.course_id', $courseIds)
-                ->whereNull('tbl_exam_attempts.deleted_at')
-                ->select('tbl_exam_attempts.course_id', 'tbl_exam_attempts.exam_id', 'tbl_exam_attempts.user_id', DB::raw('COUNT(*) as attempts_count'))
-                ->groupBy('tbl_exam_attempts.course_id', 'tbl_exam_attempts.exam_id', 'tbl_exam_attempts.user_id')
-                ->get()
-                ->mapWithKeys(function ($row) {
-                    return [$row->course_id . '_' . $row->exam_id . '_' . $row->user_id => $row->attempts_count];
-                });
-
-            // BULK QUERY 6: Latest Assessment Results (per doc & user)
+            // BULK QUERY 4 & 6: Assessment Attempts & Results (scoped per course & user, with fallback to file_name)
             $rawResults = DB::table('tbl_course_assessment_result')
-                ->join('tbl_course_documents_list', 'tbl_course_documents_list.id', '=', 'tbl_course_assessment_result.course_document_id')
-                ->whereIn('tbl_course_documents_list.course_id', $courseIds)
+                ->leftJoin('tbl_course_documents_list', 'tbl_course_documents_list.id', '=', 'tbl_course_assessment_result.course_document_id')
+                ->where(function ($q) use ($courseIds) {
+                    $q->whereIn('tbl_course_documents_list.course_id', $courseIds)
+                      ->orWhereIn('tbl_course_assessment_result.assign_id', function ($sub) use ($courseIds) {
+                          $sub->select('id')->from('tbl_assignedusers')->whereIn('course_id', $courseIds);
+                      });
+                })
                 ->whereNull('tbl_course_assessment_result.deleted_at')
                 ->select(
+                    'tbl_course_assessment_result.id',
                     'tbl_course_assessment_result.course_document_id',
+                    'tbl_course_assessment_result.assign_id',
                     'tbl_course_assessment_result.user_id',
                     'tbl_course_assessment_result.results',
+                    'tbl_course_assessment_result.result_data',
                     'tbl_course_assessment_result.total_time_taken',
                     'tbl_course_assessment_result.completed_at',
                     'tbl_course_assessment_result.created_at',
-                    'tbl_course_assessment_result.id'
+                    'tbl_course_documents_list.course_id as doc_course_id',
+                    'tbl_course_documents_list.file_name as doc_file_name'
                 )
                 ->orderBy('tbl_course_assessment_result.id', 'desc')
                 ->get();
 
-            $allLatestResults = $rawResults->groupBy(function ($r) {
-                return $r->course_document_id . '_' . $r->user_id;
-            })->map(function ($group) {
-                return $group->first();
-            });
+            $allAssessResultsByUser = $rawResults->groupBy('user_id');
 
-            // BULK QUERY 7: Latest Exam Results (per exam & user)
+            // BULK QUERY 5 & 7: Exam Attempts & Results
             $rawExamResults = DB::table('tbl_exam_attempts')
                 ->whereIn('tbl_exam_attempts.course_id', $courseIds)
                 ->whereNull('tbl_exam_attempts.deleted_at')
                 ->select(
                     'tbl_exam_attempts.course_id',
+                    'tbl_exam_attempts.assigned_id',
                     'tbl_exam_attempts.user_id',
                     'tbl_exam_attempts.exam_id',
                     'tbl_exam_attempts.exam_result',
@@ -2709,11 +2739,7 @@ class ReportService
                 ->orderBy('tbl_exam_attempts.id', 'desc')
                 ->get();
 
-            $allLatestExamResults = $rawExamResults->groupBy(function ($r) {
-                return $r->course_id . '_' . $r->exam_id . '_' . $r->user_id;
-            })->map(function ($group) {
-                return $group->first();
-            });
+            $allExamResultsByUser = $rawExamResults->groupBy('user_id');
 
             // Scored marks from tbl_assigned_answers
             $attemptIds = $rawExamResults->pluck('id')->filter()->unique()->toArray();
@@ -2979,9 +3005,25 @@ class ReportService
                                     $assignedDateVal,
                                 ];
                             } elseif ($isExamSource) {
+                                $userExams = $allExamResultsByUser->get($u->user_id, collect());
+                                $matchedExams = $userExams->filter(function ($tea) use ($itemId, $u, $courseId) {
+                                    if ((int)$tea->exam_id !== (int)$itemId) return false;
+                                    if (!empty($u->assigned_id) && !empty($tea->assigned_id)) {
+                                        return ((int)$tea->assigned_id === (int)$u->assigned_id);
+                                    }
+                                    return ((int)$tea->course_id === (int)$courseId);
+                                });
+
+                                $examAttempts = $matchedExams->take(3);
+                                $totalUserAttempts = $examAttempts->count();
+
+                                $passedExam = $examAttempts->first(function ($att) {
+                                    $pf = strtolower(trim((string)$att->exam_result));
+                                    return ($pf === 'passed' || $pf === 'pass');
+                                });
+
+                                $latestExam = $passedExam ?: $examAttempts->first();
                                 $examKey = $courseId . '_' . $itemId . '_' . $u->user_id;
-                                $totalUserAttempts = $allExamAttempts[$examKey] ?? 0;
-                                $latestExam = $allLatestExamResults[$examKey] ?? null;
                                 $isReassigned = isset($reassignedExamUserKeys[$examKey]);
 
                                 if ($assignFilter === 'reassigned' && !$isReassigned) continue;
@@ -3048,9 +3090,43 @@ class ReportService
                                     $completedDateVal,
                                 ];
                             } else { // Assessments
+                                $userRes = $allAssessResultsByUser->get($u->user_id, collect());
+                                $matchedRes = $userRes->filter(function ($r) use ($ci, $u, $courseId) {
+                                    $docMatches = ((int)$r->course_document_id === (int)$ci->id);
+                                    if (!$docMatches && !empty($ci->file_name)) {
+                                        $isSameCourse = ((int)$r->doc_course_id === (int)$courseId);
+                                        $isSameName = (trim(strtolower((string)$r->doc_file_name)) === trim(strtolower((string)$ci->file_name)));
+                                        $docMatches = ($isSameCourse && $isSameName);
+                                    }
+                                    if (!$docMatches) return false;
+
+                                    if (!empty($u->assigned_id) && !empty($r->assign_id)) {
+                                        return ((int)$r->assign_id === (int)$u->assigned_id);
+                                    }
+                                    return true;
+                                });
+
+                                // Take up to latest 3 attempts
+                                $attempts = $matchedRes->take(3);
+                                $totalUserAttempts = $attempts->count();
+
+                                // Check if any attempt passed
+                                $passedRes = $attempts->first(function ($att) {
+                                    if (!empty($att->results)) {
+                                        $data = is_array($att->results) ? $att->results : json_decode($att->results, true);
+                                        $pf = strtolower(trim((string)($data['pass_or_fail'] ?? '')));
+                                        if ($pf === 'passed' || $pf === 'pass') return true;
+                                    }
+                                    if (!empty($att->result_data)) {
+                                        $rdata = is_array($att->result_data) ? $att->result_data : json_decode($att->result_data, true);
+                                        $pf = strtolower(trim((string)($rdata['pass_or_fail'] ?? '')));
+                                        if ($pf === 'passed' || $pf === 'pass') return true;
+                                    }
+                                    return false;
+                                });
+
+                                $latestRes = $passedRes ?: $attempts->first();
                                 $assessKey = $itemId . '_' . $u->user_id;
-                                $totalUserAttempts = $allAssessAttempts[$assessKey] ?? 0;
-                                $latestRes = $allLatestResults[$assessKey] ?? null;
                                 $isReassigned = isset($reassignedUserKeys[$assessKey]);
 
                                 if ($assignFilter === 'reassigned' && !$isReassigned) continue;
@@ -3064,9 +3140,12 @@ class ReportService
                                 $startDateVal = '-';
                                 $completedDateVal = '-';
 
-                                if ($latestRes && !empty($latestRes->results)) {
-                                    $resData = is_array($latestRes->results) ? $latestRes->results : json_decode($latestRes->results, true);
-                                    $passFail = $resData['pass_or_fail'] ?? 'Pending';
+                                if ($latestRes) {
+                                    $resData = !empty($latestRes->results) 
+                                        ? (is_array($latestRes->results) ? $latestRes->results : json_decode($latestRes->results, true))
+                                        : (!empty($latestRes->result_data) ? (is_array($latestRes->result_data) ? $latestRes->result_data : json_decode($latestRes->result_data, true)) : []);
+
+                                    $passFail = $passedRes ? 'Passed' : ($resData['pass_or_fail'] ?? 'Pending');
                                     if (isset($resData['score']) && $resData['score'] !== null && $resData['score'] !== '') {
                                         $marksVal = round((float)$resData['score'], 2);
                                     }
@@ -3614,8 +3693,8 @@ class ReportService
                     // Format Parent Course Name
                     elseif ($f === 'tbl_courses.parent_course_name') {
                         $pNameTrim = trim((string)$val);
-                        if ($pNameTrim === '' || $pNameTrim === '-' || strtolower($pNameTrim) === 'none (main course)') {
-                            $val = '<span class="text-muted font-smallsize">—</span>';
+                        if ($pNameTrim === '' || $pNameTrim === '-' || strtolower($pNameTrim) === 'none (main course)' || $pNameTrim === '—') {
+                            $val = '<span class="text-muted font-smallsize fst-italic">None (Main Course)</span>';
                         } else {
                             $val = '<div class="d-flex align-items-center"><i class="fa-solid fa-turn-up text-secondary me-1 fa-rotate-90" style="font-size: 11px; color: #008080;"></i><span class="fw-semibold text-dark font-smallsize">' . htmlspecialchars($pNameTrim) . '</span></div>';
                         }
@@ -3623,12 +3702,12 @@ class ReportService
                     // Format Sub Courses List (for main courses that have child sub-courses)
                     elseif ($f === 'tbl_courses.sub_courses_list') {
                         $sValTrim = trim((string)$val);
-                        if ($sValTrim === '' || $sValTrim === '-' || $sValTrim === '—' || $sValTrim === 'None' || str_contains($sValTrim, 'â€”')) {
+                        if ($sValTrim === '' || $sValTrim === '-' || $sValTrim === '—' || $sValTrim === 'None' || str_contains($sValTrim, 'â€”') || strtolower($sValTrim) === 'no sub courses') {
                             $metaParent = trim((string)($item->_meta_parent_course_name ?? ''));
                             if ($metaParent !== '' && $metaParent !== '-' && strtolower($metaParent) !== 'none (main course)') {
                                 $val = '<div class="d-flex align-items-center py-1"><span class="badge rounded-1 text-white shadow-none me-1" style="background-color: #008080; font-size: 9.5px; font-weight: 500; padding: 2px 6px;"><i class="fa-solid fa-code-branch me-1"></i>Sub Course of</span> <span class="fw-semibold text-dark font-smallsize">' . htmlspecialchars($metaParent) . '</span></div>';
                             } else {
-                                $val = '<span class="text-muted font-smallsize">—</span>';
+                                $val = '<span class="text-muted font-smallsize fst-italic">No Sub Courses</span>';
                             }
                         } else {
                             $subNames = explode(' || ', $sValTrim);
