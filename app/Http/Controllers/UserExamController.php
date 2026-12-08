@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
 use App\Models\Asigneduser;
+use App\Models\Courses;
 use App\Models\ExamAttempt;
 use App\Models\Course_documents;
 use Carbon\Carbon;

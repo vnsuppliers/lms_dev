@@ -1399,6 +1399,140 @@ return [
                 'COUNT' => 'Total Departments',
             ],
         ],
+
+        'reassigned_courses' => [
+            'label' => 'Reassigned Courses & Previous Attempts',
+            'icon' => 'fa-solid fa-clock-rotate-left',
+            'description' => 'Unique learner-course reassignment history with previous attempt counts, best score, and prior completion without duplicates',
+            'table' => 'tbl_assignedusers',
+            'joins' => [
+                [
+                    'type' => 'join',
+                    'table' => new \Illuminate\Database\Query\Expression("(
+                        SELECT
+                            au.user_id,
+                            au.course_id,
+                            COUNT(DISTINCT au.deleted_at) AS reassign_count,
+                            MIN(au.created_at) AS first_assigned_at,
+                            MAX(au.deleted_at) AS last_reassigned_at,
+                            MAX(CASE WHEN au.status = 3 THEN 1 ELSE 0 END) AS previously_completed,
+                            (
+                                SELECT COUNT(*)
+                                FROM tbl_course_assessment_result AS car
+                                JOIN tbl_assignedusers AS au2 ON au2.id = car.assign_id
+                                WHERE au2.user_id = au.user_id
+                                  AND au2.course_id = au.course_id
+                                  AND au2.deleted_at IS NOT NULL
+                                  AND car.deleted_at IS NULL
+                            ) AS prev_assessment_attempts,
+                            (
+                                SELECT MAX(CAST(JSON_UNQUOTE(JSON_EXTRACT(car.results, '$.percentage')) AS DECIMAL(10,2)))
+                                FROM tbl_course_assessment_result AS car
+                                JOIN tbl_assignedusers AS au2 ON au2.id = car.assign_id
+                                WHERE au2.user_id = au.user_id
+                                  AND au2.course_id = au.course_id
+                                  AND au2.deleted_at IS NOT NULL
+                                  AND car.deleted_at IS NULL
+                            ) AS prev_best_score_pct,
+                            (
+                                SELECT COUNT(*)
+                                FROM tbl_exam_attempts AS ea
+                                JOIN tbl_assignedusers AS au2 ON au2.id = ea.assigned_id
+                                WHERE au2.user_id = au.user_id
+                                  AND au2.course_id = au.course_id
+                                  AND au2.deleted_at IS NOT NULL
+                                  AND ea.deleted_at IS NULL
+                            ) AS prev_exam_attempts
+                        FROM tbl_assignedusers AS au
+                        WHERE au.deleted_at IS NOT NULL
+                        GROUP BY au.user_id, au.course_id
+                    ) AS _reassigned_agg"),
+                    'first' => '_reassigned_agg.user_id',
+                    'operator' => '=',
+                    'second' => 'tbl_assignedusers.user_id',
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => 'users',
+                    'first' => 'tbl_assignedusers.user_id',
+                    'operator' => '=',
+                    'second' => 'users.id',
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => 'departments',
+                    'first' => 'users.department',
+                    'operator' => '=',
+                    'second' => 'departments.id',
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => 'tbl_courses',
+                    'first' => 'tbl_assignedusers.course_id',
+                    'operator' => '=',
+                    'second' => 'tbl_courses.id',
+                ],
+                [
+                    'type' => 'leftJoin',
+                    'table' => 'tbl_categories',
+                    'first' => 'tbl_assignedusers.category_id',
+                    'operator' => '=',
+                    'second' => 'tbl_categories.id',
+                ],
+            ],
+            'fields' => [
+                'users.first_name' => ['label' => 'Learner Name', 'type' => 'text', 'default' => true, 'is_name' => true],
+                'users.email' => ['label' => 'Email', 'type' => 'text', 'default' => true],
+                'departments.department_name' => ['label' => 'Department', 'type' => 'text', 'default' => true],
+                'tbl_courses.course_name' => ['label' => 'Course Name', 'type' => 'text', 'default' => true],
+                'tbl_categories.category_name' => ['label' => 'Category', 'type' => 'text', 'default' => false],
+                '_reassigned_agg.reassign_count' => ['label' => 'Times Reassigned', 'type' => 'number', 'default' => true],
+                '_reassigned_agg.first_assigned_at' => ['label' => 'Previous Assigned Date', 'type' => 'date', 'default' => true],
+                '_reassigned_agg.last_reassigned_at' => ['label' => 'Reassigned Date', 'type' => 'date', 'default' => true],
+                'tbl_assignedusers.created_at' => ['label' => 'Current Assigned Date', 'type' => 'date', 'default' => false],
+                '_reassigned_agg.prev_assessment_attempts' => ['label' => 'Prev Assessment Attempts', 'type' => 'number', 'default' => true],
+                '_reassigned_agg.prev_exam_attempts' => ['label' => 'Prev Assignment Attempts', 'type' => 'number', 'default' => false],
+                'reassigned_total_prev_attempts' => [
+                    'label' => 'Total Previous Attempts',
+                    'type' => 'number',
+                    'default' => true,
+                    'raw_select' => '(_reassigned_agg.prev_assessment_attempts + _reassigned_agg.prev_exam_attempts)',
+                    'filter_sql' => '(_reassigned_agg.prev_assessment_attempts + _reassigned_agg.prev_exam_attempts)',
+                ],
+                'reassigned_prev_best_score' => [
+                    'label' => 'Prev Best Score (%)',
+                    'type' => 'text',
+                    'default' => true,
+                    'raw_select' => "CASE WHEN _reassigned_agg.prev_best_score_pct IS NOT NULL THEN CONCAT(ROUND(_reassigned_agg.prev_best_score_pct, 1), '%') ELSE '-' END",
+                    'filter_sql' => '_reassigned_agg.prev_best_score_pct',
+                ],
+                'reassigned_prev_cert' => [
+                    'label' => 'Prev Certificate Earned',
+                    'type' => 'select',
+                    'options' => ['Yes', 'No'],
+                    'default' => true,
+                    'raw_select' => "CASE WHEN _reassigned_agg.previously_completed = 1 THEN 'Yes' ELSE 'No' END",
+                    'filter_sql' => "CASE WHEN _reassigned_agg.previously_completed = 1 THEN 'Yes' ELSE 'No' END",
+                ],
+                'reassigned_current_status' => [
+                    'label' => 'Current Course Status',
+                    'type' => 'select',
+                    'options' => ['Completed', 'In Progress', 'Not Started'],
+                    'default' => true,
+                    'raw_select' => "CASE WHEN tbl_assignedusers.status = 3 THEN 'Completed' WHEN tbl_assignedusers.status = 1 THEN 'In Progress' ELSE 'Not Started' END",
+                    'filter_sql' => "CASE WHEN tbl_assignedusers.status = 3 THEN 'Completed' WHEN tbl_assignedusers.status = 1 THEN 'In Progress' ELSE 'Not Started' END",
+                ],
+            ],
+            'group_by' => [
+                'tbl_courses.course_name' => 'Course Name',
+                'users.first_name' => 'Learner Name',
+                'departments.department_name' => 'Department',
+                'tbl_categories.category_name' => 'Category',
+            ],
+            'summary_options' => [
+                'COUNT' => 'Total Reassigned Course Records',
+            ],
+        ],
     ],
 ];
 

@@ -85,7 +85,7 @@
                                         <div class="text-start">
 
                                             <div class="sub-text mb-2">Emp Id</div>
-                                            <h5 class="mb-0">TAS 110</h5>
+                                            <h5 class="mb-0">{{Auth::user()->emp_id??''}}</h5>
 
                                         </div>
                                     </div>
@@ -99,7 +99,7 @@
                                     <div class="col-8 col-md-9 col-lg-9 my-auto ps-0">
                                         <div class="text-start">
                                             <div class="sub-text mb-2">Designation</div>
-                                            <h5 class="mb-0">Lead Engineer</h5>
+                                            <h5 class="mb-0">LMS Administrator</h5>
                                         </div>
                                     </div>
                                 </div>
