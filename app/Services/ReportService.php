@@ -363,7 +363,7 @@ class ReportService
         ];
 
         // Sort selected sources into logical canonical order
-        $preferredOrder = ['learners', 'courses', 'enrollments', 'assessments', 'exams', 'videos', 'certificates', 'feedback', 'training_matrix'];
+        $preferredOrder = ['learners', 'courses', 'enrollments', 'assessments', 'exams', 'videos', 'certificates', 'feedback', 'training_matrix', 'reassigned_courses'];
         usort($validKeys, function ($a, $b) use ($preferredOrder) {
             $posA = array_search($a, $preferredOrder);
             $posB = array_search($b, $preferredOrder);
@@ -1247,6 +1247,15 @@ class ReportService
                       ->where(function ($q) {
                           $q->whereNull('tbl_courses.parent_id')->orWhere('tbl_courses.parent_id', 0);
                       });
+            } elseif ($sourceKey === 'reassigned_courses') {
+                $query->whereColumn('_reassigned_agg.course_id', 'tbl_assignedusers.course_id')
+                      ->whereNotNull('tbl_courses.id')
+                      ->whereNull('tbl_courses.deleted_at')
+                      ->where(function ($q) {
+                          $q->whereNull('tbl_courses.is_delete')->orWhere('tbl_courses.is_delete', 0);
+                      })
+                      ->whereRaw('(_reassigned_agg.prev_assessment_attempts + _reassigned_agg.prev_exam_attempts > 0 OR _reassigned_agg.previously_completed = 1)')
+                      ->whereRaw('tbl_assignedusers.id = (SELECT MAX(cur.id) FROM tbl_assignedusers AS cur WHERE cur.user_id = tbl_assignedusers.user_id AND cur.course_id = tbl_assignedusers.course_id AND cur.deleted_at IS NULL)');
             }
         } elseif ($source['table'] === 'tbl_course_documents_list') {
             $query->where('tbl_course_documents_list.is_delete', 0);

@@ -608,6 +608,7 @@
                                                                 <button class="nav-link nav-linkk" id="user-list-reports-tab" data-bs-toggle="tab" data-bs-target="#ul-reports" type="button" role="tab" aria-controls="ul-reports" aria-selected="true">Assessments & Assignments</button>
                                                                 <button class="nav-link nav-linkk" id="user-list-course-reports-tab" data-bs-toggle="tab" data-bs-target="#ul-course-reports" type="button" role="tab" aria-controls="ul-course-reports" aria-selected="false">Reports</button>
                                                                 <button class="nav-link nav-linkk" id="user-list-activity-tab" data-bs-toggle="tab" data-bs-target="#ul-activity" type="button" role="tab" aria-controls="ul-activity" aria-selected="false">Activity</button>
+                                                                <button class="nav-link nav-linkk" id="user-list-reassigned-tab" data-bs-toggle="tab" data-bs-target="#ul-reassigned" type="button" role="tab" aria-controls="ul-reassigned" aria-selected="false">Reassigned Courses</button>
                                                             </div>
                                                         </nav>
 
@@ -966,6 +967,11 @@
             <div class="tab-pane card-border border-top-0 fade" id="ul-course-reports" role="tabpanel" aria-labelledby="user-list-course-reports-tab">
                 <div class="row mx-0 user_course_reports_list p-2">
 
+                </div>
+            </div>
+            <div class="tab-pane card-border border-top-0 fade" id="ul-reassigned" role="tabpanel" aria-labelledby="user-list-reassigned-tab">
+                <div class="row mx-0 user_reassigned_courses_list p-3">
+                    <div class="text-center text-muted py-4">Select a user and click Reassigned Courses to load history.</div>
                 </div>
             </div>
             <div class="user_assignments_list" style="display:none;"></div>
@@ -1457,7 +1463,8 @@
                         userDetailsContainer.append(userDetailsHtml);
                     });
 
-                    $('body').on('change','.user_checked', function() {
+                    // Bind once: this code runs on every user load, so remove the previous handler first
+                    $('body').off('change.userCourseToggle').on('change.userCourseToggle', '.user_checked', function() {
                         var courseId = $(this).data('courseid');
                         var assignedUserId = $(this).data('assigned_user_id');
                         var userid = $(this).data('user_id');
@@ -1772,6 +1779,37 @@
 
                     setTimeout(function() {
                         clearInterval(checkReportInterval);
+                    }, 10000);
+                } else if (activeUserSubTab === 'reassigned') {
+                    var checkReassignedInterval = setInterval(function() {
+                        var $reassignedTabBtn = $('#user-list-reassigned-tab');
+                        if ($reassignedTabBtn.length && $('.user_after_select').is(':visible') && $('#hiddenuser_id').val()) {
+                            clearInterval(checkReassignedInterval);
+
+                            $('#v-pills-user1').addClass('show active');
+                            $('#vw').addClass('show active');
+
+                            $('#info-tab, #manage-courses-access-tab, #user-list-reports-tab, #user-list-course-reports-tab, #user-list-activity-tab').removeClass('active');
+                            $reassignedTabBtn.addClass('active');
+
+                            $('#info, #mca, #ul-reports, #ul-course-reports, #ul-activity').removeClass('show active');
+                            $('#ul-reassigned').addClass('show active');
+
+                            if (typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+                                try {
+                                    var bsReTab = bootstrap.Tab.getOrCreateInstance ? bootstrap.Tab.getOrCreateInstance($reassignedTabBtn[0]) : new bootstrap.Tab($reassignedTabBtn[0]);
+                                    bsReTab.show();
+                                } catch(e) {}
+                            }
+
+                            if (typeof window.loadReassignedCoursesTab === 'function') {
+                                window.loadReassignedCoursesTab($('#hiddenuser_id').val(), activeCourseId);
+                            }
+                        }
+                    }, 100);
+
+                    setTimeout(function() {
+                        clearInterval(checkReassignedInterval);
                     }, 10000);
                 }
             } else if (autoSelectAttempts < 25) {
@@ -2482,6 +2520,132 @@
 
             card.find('.report-stat-highest').text(data.highest_score);
             card.find('.report-stat-lowest').text(data.lowest_score);
+        });
+    });
+</script>
+
+<!-- Reassigned Course Previous Certificate Preview Modal -->
+<div class="modal fade" id="reassignedCertModal" tabindex="-1" aria-labelledby="reassignedCertModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="border-radius: 12px;">
+            <div class="modal-header">
+                <h5 class="modal-title" id="reassignedCertModalLabel">
+                    <i class="fa-solid fa-award me-2"></i>Earned Certificate (Previous Assignment)
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-3" id="reassignedCertModalBody" style="overflow-x: auto;">
+            </div>
+            <div class="modal-footer">
+                <a href="#" id="reassignedCertDownloadBtn" class="btn web-btn text-white" target="_blank">
+                    <i class="fa-solid fa-download me-1"></i>Download PDF
+                </a>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    $(function() {
+        var loadedReassignedUserId = null;
+
+        function loadReassignedCoursesTab(userId, expandAssignId) {
+            if (!userId) return;
+            var $container = $('.user_reassigned_courses_list');
+            $('#loader').css('display', 'flex').show();
+
+            $.ajax({
+                url: "{{ url('admin/user-reassigned-courses') }}",
+                type: 'GET',
+                data: { user_id: userId },
+                dataType: 'json',
+                success: function(response) {
+                    loadedReassignedUserId = userId;
+                    $container.html(response.html || '<div class="p-4 text-center text-muted">No reassigned course history found.</div>');
+
+                    if (expandAssignId) {
+                        setTimeout(function() {
+                            var collapseSelector = '#reassignedCourse_' + expandAssignId;
+                            var $collapseEl = $(collapseSelector);
+                            var $toggleBtn = $('button[data-bs-target="' + collapseSelector + '"]').first();
+                            if ($collapseEl.length) {
+                                $collapseEl.addClass('show');
+                            }
+                            if ($toggleBtn.length) {
+                                $toggleBtn.attr('aria-expanded', 'true');
+                                if ($toggleBtn[0].scrollIntoView) {
+                                    $toggleBtn[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                }
+                            }
+                        }, 150);
+                    }
+                },
+                error: function() {
+                    $container.html('<div class="alert alert-danger m-2">Unable to load reassigned course history.</div>');
+                },
+                complete: function() {
+                    $('#loader').hide();
+                }
+            });
+        }
+        window.loadReassignedCoursesTab = loadReassignedCoursesTab;
+
+        $(document).on('click', '.take_reassigned_result', function(e) {
+            e.preventDefault();
+            var link = $(this).data('link');
+            var userId = $(this).data('user-id') || $('#hiddenuser_id').val();
+            var assignId = $(this).data('assign-id');
+            if (userId) {
+                sessionStorage.setItem('lms_last_active_user_id', userId);
+                sessionStorage.setItem('lms_last_active_user_tab', 'reassigned');
+                if (assignId) {
+                    sessionStorage.setItem('lms_last_active_course_collapse_id', assignId);
+                }
+            }
+            if (link) {
+                window.location.href = link;
+            }
+        });
+
+        $(document).on('click', '.user_check', function() {
+            loadedReassignedUserId = null;
+            $('.user_reassigned_courses_list').html('');
+            if ($('#user-list-reassigned-tab').hasClass('active')) {
+                loadReassignedCoursesTab($(this).data('id'));
+            }
+        });
+
+        $(document).on('shown.bs.tab', '#user-list-reassigned-tab', function() {
+            var userId = $('#hiddenuser_id').val();
+            if (userId && String(loadedReassignedUserId) !== String(userId)) {
+                loadReassignedCoursesTab(userId);
+            }
+        });
+
+        $(document).on('click', '.view-reassigned-cert-btn', function() {
+            var assignId = $(this).data('assign-id');
+            var courseName = $(this).data('course-name') || 'Certificate';
+
+            $('#reassignedCertModalLabel').html('<i class="fa-solid fa-award me-2"></i>' + $('<div>').text(courseName).html() + ' — Certificate');
+            $('#reassignedCertDownloadBtn').attr('href', "{{ url('admin/reassigned-certificate/download') }}/" + assignId);
+            $('#reassignedCertModalBody').html('');
+            $('#loader').css('display', 'flex').show();
+            $('#reassignedCertModal').modal('show');
+
+            $.ajax({
+                url: "{{ url('admin/reassigned-certificate/view') }}/" + assignId,
+                type: 'GET',
+                success: function(html) {
+                    $('#reassignedCertModalBody').html(html);
+                },
+                error: function() {
+                    $('#reassignedCertModalBody').html('<div class="alert alert-danger m-3">Unable to load certificate preview.</div>');
+                },
+                complete: function() {
+                    $('#loader').hide();
+                }
+            });
         });
     });
 </script>

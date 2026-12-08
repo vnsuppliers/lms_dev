@@ -22,6 +22,7 @@ use App\Http\Controllers\FeedBackRatingsSettingsController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\ReportBuilderController;
+use App\Http\Controllers\ReassignedCourseHistoryController;
 
 /*
 |--------------------------------------------------------------------------
@@ -414,6 +415,12 @@ Route::get('masters/download-certificate/{id}', [IndexController::class, 'downlo
 
 
 Route::get('admin/download_certificate/{id}', [AdminRegistrationController::class, 'download_certificate']);
+
+Route::middleware('auth')->group(function () {
+    Route::get('admin/user-reassigned-courses', [ReassignedCourseHistoryController::class, 'index']);
+    Route::get('admin/reassigned-certificate/view/{id}', [ReassignedCourseHistoryController::class, 'viewCertificate']);
+    Route::get('admin/reassigned-certificate/download/{id}', [ReassignedCourseHistoryController::class, 'downloadCertificate']);
+});
 
 
 Route::get('storage/app/public/{path}', function ($path) {
